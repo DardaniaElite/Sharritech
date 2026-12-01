@@ -173,3 +173,17 @@ sudo systemctl restart sharritech
 
 `data/store.json` is versioned and migrated forward automatically on start.
 Take a backup first if you are unsure.
+
+
+## Seeding the catalogue after deploy
+
+`data/` is not in git, so the first boot on a new server has an empty shop.
+Run once, in the shell of the deployed service:
+
+```bash
+npm run migrate -- --apply
+```
+
+Then restart the service. This imports the 235 products from `legacy/`, converts
+their photos to WebP and writes `data/store.json`. Set `DATA_DIR` to your
+persistent volume first (Render does this automatically via `render.yaml`).

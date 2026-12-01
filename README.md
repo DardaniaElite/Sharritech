@@ -151,6 +151,20 @@ Full audit — what was found, fixed and verified: **[docs/AUDIT-REPORT.md](docs
 
 ---
 
+## Katalogu fillestar / Seeding the catalogue
+
+`data/` is git-ignored, so a fresh clone starts with an empty shop. Rebuild the
+catalogue from the archived legacy site at any time:
+
+```bash
+npm run migrate            # dry run: shows what would be imported
+npm run migrate -- --apply # import into data/store.json
+```
+
+The importer reads `legacy/`, converts photos to WebP, parses specs and barcodes,
+removes placeholder pages, and hides (rather than deletes) products that still need
+a price. It is safe to re-run: pages already imported are skipped.
+
 ## Hapat e parë / First-run checklist
 
 After the first `npm start` the console prints a one-time admin password. Then:

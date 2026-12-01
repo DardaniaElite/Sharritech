@@ -42,9 +42,11 @@ const CATEGORY_PAGES = [
   { slug: 'kositese', name: 'Kositese', nameEn: 'Lawn mowers', nameDe: 'Rasenmäher', icon: 'fa-scissors', file: 'kositese.html' },
   { slug: 'pllaka', name: 'Pllaka', nameEn: 'Hobs', nameDe: 'Kochfelder', icon: 'fa-table-cells-large', file: 'pllaka.html' },
   { slug: 'smartwatch', name: 'Smartwatch', nameEn: 'Smartwatches', nameDe: 'Smartwatches', icon: 'fa-clock', file: 'smartwatch.html' },
-  { slug: 'furra', name: 'Furra', nameEn: 'Ovens', nameDe: 'Backöfen', icon: 'fa-fire-burner', file: 'furra1.html' },
-  { slug: 'aspirator', name: 'Aspiratorë', nameEn: 'Vacuum cleaners', nameDe: 'Staubsauger', icon: 'fa-broom', file: 'aspirator1.html' },
-  { slug: 'aparatuji', name: 'Aparat uji', nameEn: 'Water dispensers', nameDe: 'Wasserspender', icon: 'fa-glass-water', file: 'aparatuji.html' },
+  // These categories had no listing page on the old site; their products were
+  // only reachable by direct link. `file` stays null so no listing is expected.
+  { slug: 'furra', name: 'Furra', nameEn: 'Ovens', nameDe: 'Backöfen', icon: 'fa-fire-burner', file: null },
+  { slug: 'aspirator', name: 'Aspiratorë', nameEn: 'Vacuum cleaners', nameDe: 'Staubsauger', icon: 'fa-broom', file: null },
+  { slug: 'aparatuji', name: 'Aparat uji', nameEn: 'Water dispensers', nameDe: 'Wasserspender', icon: 'fa-glass-water', file: null },
 ];
 
 // Prefix fallbacks for product files that don't appear in a category page.
@@ -110,6 +112,7 @@ function resolveLegacy(file) {
 }
 
 function parseCategoryCards(file) {
+  if (!file) return [];
   const resolved = resolveLegacy(file);
   if (!resolved) return [];
   const html = fs.readFileSync(resolved, 'utf8');
@@ -211,7 +214,7 @@ function detectBrand(name) {
   return '';
 }
 
-function detectCategoryFromFile(file, categoryCards) {
+function detectCategoryFromFile(file, categoryCards = {}) {
   const base = path.basename(file).replace(/\.html?$/i, '');
   for (const [prefix, slug] of Object.entries(PREFIX_TO_CATEGORY)) {
     if (base.toLowerCase().startsWith(prefix)) return slug;
@@ -267,19 +270,38 @@ function collect() {
     }
   }
 
-  const categoryPageFiles = new Set(CATEGORY_PAGES.map((c) => c.file));
+  /**
+   * A page counts as a category listing only if it actually contains product
+   * cards. The original site used some of these filenames for *product* pages
+   * (/furra1.html, /aspirator1.html), which silently excluded three real
+   * products from the import. Trust the markup, not the filename.
+   */
+  const hasCards = (file) => {
+    const resolved = resolveLegacy(file);
+    if (!resolved) return false;
+    const html = fs.readFileSync(resolved, 'utf8');
+    return (html.match(/class="card"/g) || []).length >= 2;
+  };
+  const categoryPageFiles = new Set(
+    CATEGORY_PAGES.filter((c) => c.file && hasCards(c.file)).map((c) => c.file)
+  );
   const categoryCards = {}; // slug -> Set(files)
   for (const category of CATEGORY_PAGES) {
+    if (!category.file) continue; // category had no listing page on the old site
     const cards = parseCategoryCards(category.file);
     categoryCards[category.slug] = new Set(cards.map((card) => card.href));
   }
 
   // A "product page" is any page with a .product-detail block.
   const productFiles = htmlFiles.filter((file) => {
-    if (categoryPageFiles.has(file)) return false;
     const resolved = resolveLegacy(file);
     if (!resolved) return false;
-    return fs.readFileSync(resolved, 'utf8').includes('product-detail');
+    const html = fs.readFileSync(resolved, 'utf8');
+    if (!html.includes('product-detail')) return false;
+    // A listing page can also mention product-detail in inline script; keep it out
+    // only when it genuinely renders cards *and* is declared as a category page.
+    if (categoryPageFiles.has(file) && (html.match(/class="card"/g) || []).length >= 2) return false;
+    return true;
   });
 
   const grouped = new Map(); // categorySlug -> card info list
@@ -297,7 +319,7 @@ function collect() {
 
 function cardLookup(slug, file) {
   const category = CATEGORY_PAGES.find((c) => c.slug === slug);
-  if (!category) return null;
+  if (!category || !category.file) return null;
   const cards = parseCategoryCards(category.file);
   return cards.find((card) => card.href === file) || null;
 }
@@ -440,6 +462,64 @@ async function main() {
     s.categories.push(...categoriesToCreate);
     s.products.push(...productsToCreate);
     db.logAudit(s, 'system', 'legacy.import', `${productsToCreate.length} products, ${categoriesToCreate.length} categories`);
+  });
+
+  /**
+   * Tidy up straight after importing.
+   *
+   * The old site contains placeholder pages ("Produkt", "FURRË MONTUESE" with no
+   * data) that would show up as empty cards. Remove those. A page that has a real
+   * name but no price is *not* junk — it is hidden from the storefront so the
+   * owner can finish it rather than discovering it missing.
+   */
+  await db.mutate((s) => {
+    const isPlaceholder = (p) => {
+      const name = String(p.name || '').trim();
+      if (/^produkt$/i.test(name)) return true;          // literal placeholder page
+      if (!p.images.length && !p.price) return true;     // no photo and no price
+      // A generic name with no model number and no price is an unfinished page,
+      // e.g. "FURRË MONTUESE". Anything with a model ("… VIVAX BO-658FXHTD") is real.
+      if (!p.price && !/\d/.test(name)) return true;
+      return false;
+    };
+
+    const removed = [];
+    s.products = s.products.filter((p) => {
+      if (isPlaceholder(p)) {
+        removed.push(p.name);
+        return false;
+      }
+      return true;
+    });
+
+    // Hide real products that still need a price so they are not sold at €0.
+    const hidden = [];
+    for (const p of s.products) {
+      if (p.price === null || p.price === 0 || p.price === undefined) {
+        if (p.visible !== false) {
+          p.visible = false;
+          hidden.push(p.name);
+        }
+      }
+    }
+
+    // Drop categories that ended up with no products at all.
+    const used = new Set(s.products.map((p) => p.categoryId).filter(Boolean));
+    const before = s.categories.length;
+    s.categories = s.categories.filter((c) => used.has(c.id));
+    const emptyCategories = before - s.categories.length;
+
+    db.logAudit(
+      s,
+      'system',
+      'legacy.cleanup',
+      `${removed.length} placeholders removed, ${hidden.length} hidden pending price, ${emptyCategories} empty categories removed`
+    );
+
+    if (removed.length) console.log(`\nRemoved ${removed.length} placeholder products`);
+    if (hidden.length) console.log(`Hid ${hidden.length} products that still need a price:`);
+    for (const name of hidden.slice(0, 10)) console.log(`  · ${name} — set a price in the admin panel to publish it`);
+    if (emptyCategories) console.log(`Removed ${emptyCategories} empty categories`);
   });
 
   console.log(`\n✓ Imported into ${db.STORE_FILE}`);
