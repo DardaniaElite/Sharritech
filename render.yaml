@@ -1,0 +1,29 @@
+# One-click deploy on Render (https://render.com).
+# Data and uploads live on a persistent disk so nothing is lost on redeploy.
+services:
+  - type: web
+    name: sharritech
+    runtime: node
+    plan: starter
+    buildCommand: npm ci && npm run setup
+    startCommand: node server.js
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: DATA_DIR
+        value: /var/data
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+      - key: ADMIN_PASSWORD
+        sync: false        # set in the dashboard, never in the repo
+      - key: PUBLIC_URL
+        sync: false
+    disk:
+      name: sharritech-data
+      mountPath: /var/data
+      sizeGB: 1

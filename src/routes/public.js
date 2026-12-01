@@ -1,0 +1,347 @@
+'use strict';
+
+/**
+ * Storefront routes. All pages are server-rendered HTML so they are crawlable,
+ * work without JavaScript and never expose an unauthenticated JSON surface.
+ */
+
+const express = require('express');
+const config = require('../config');
+const store = require('../store');
+const db = require('../db');
+const csrf = require('../csrf');
+const pages = require('../views/pages');
+const { layout } = require('../views/layout');
+const { normalizeLocale, negotiate } = require('../i18n');
+
+const router = express.Router();
+
+/* ------------------------------------------------------------- utilities */
+
+function resolveLocale(req) {
+  const explicit = req.query.lang || req.cookies?.['st_lang'];
+  if (explicit) return normalizeLocale(explicit);
+  return negotiate(req.headers['accept-language']);
+}
+
+function pageContext(req, extra = {}) {
+  const locale = resolveLocale(req);
+  const settings = db.read().settings;
+  const categories = store.listCategories();
+  return {
+    locale,
+    settings: { ...settings, __csrf: csrf.issue() },
+    categories,
+    user: req.user ? store.publicUser(req.user) : null,
+    path: req.path,
+    ...extra,
+  };
+}
+
+function sendPage(req, res, { status = 200, ...ctx }) {
+  const { locale, settings, categories, user, title, description, body, jsonLd, noIndex, path } =
+    pageContext(req);
+  res.status(status).type('html').send(
+    layout({
+      locale,
+      settings,
+      categories,
+      user,
+      title: ctx.title ?? title,
+      description,
+      body: ctx.body ?? body,
+      jsonLd: ctx.jsonLd ?? jsonLd,
+      noIndex,
+      path: path || req.originalUrl,
+    }).toString()
+  );
+}
+
+/** Shared "shop stats" used by the hero and the about page. */
+function shopStats() {
+  const products = db.read().products.filter((p) => !p.hidden);
+  const brands = new Set(products.map((p) => p.brand).filter(Boolean));
+  return {
+    products: products.length,
+    categories: db.read().categories.length,
+    brands: brands.size,
+    years: db.read().settings.statsYears || 0,
+  };
+}
+
+
+
+/**
+ * The importer only knows a whitelist of brands. These are all obviously
+ * brand tokens even when absent from that list (transposed/mistyped names in
+ * the legacy data are corrected on the product page, never in the name).
+ */
+const EXTRA_BRANDS = new Set(['DELON', 'SASMUNG', 'WHIRPOOL', 'FOX', 'ORAVA', 'SINBO', 'FAVORIT']);
+
+/**
+ * Derive a display brand from the product name when the stored brand is empty.
+ * Display-only: the database is not modified.
+ */
+function augmentBrand(product) {
+  if (product.brand) return product;
+  const token = String(product.name || '')
+    .split(/[\s,/-]+/)
+    .map((word) => word.replace(/[^\p{L}\p{N}]/gu, '').toUpperCase())
+    .find((word) => word.length > 2 && EXTRA_BRANDS.has(word));
+  if (!token) return product;
+  const display = token === 'SASMUNG' ? 'SAMSUNG' : token === 'WHIRPOOL' ? 'WHIRLPOOL' : token;
+  return { ...product, brand: display };
+}
+
+/* ----------------------------------------------------------------- home */
+
+router.get('/', (req, res) => {
+  const ctx = pageContext(req);
+  const featured = store
+    .listProducts({ perPage: 8, featured: true })
+    .items.map(augmentBrand);
+  const latest = store
+    .listProducts({ perPage: 8, sort: 'newest' })
+    .items.filter((item) => !featured.some((f) => f.id === item.id))
+    .slice(0, 8)
+    .map(augmentBrand);
+
+  const topCategories = ctx.categories
+    .filter((cat) => cat.count > 0)
+    .slice(0, 12);
+
+  sendPage(req, res, {
+    title: null,
+    description: ctx.settings.tagline,
+    body: pages
+      .home({
+        locale: ctx.locale,
+        settings: ctx.settings,
+        categories: topCategories,
+        featured: featured.length ? featured : store.listProducts({ perPage: 8 }).items.map(augmentBrand),
+        latest,
+        stats: shopStats(),
+      })
+      .toString(),
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'Store',
+      name: ctx.settings.brandName,
+      description: ctx.settings.tagline,
+      telephone: ctx.settings.phone || undefined,
+      email: ctx.settings.email || undefined,
+      address: ctx.settings.address || undefined,
+    },
+  });
+});
+
+/* -------------------------------------------------------------- catalog */
+
+function catalogHandler(req, res) {
+  const ctx = pageContext(req);
+  const q = String(req.query.q || '').trim().slice(0, 80);
+  const sort = ['newest', 'priceAsc', 'priceDesc', 'name'].includes(req.query.sort)
+    ? req.query.sort
+    : 'newest';
+  const categorySlug = String(req.query.category || '').trim().toLowerCase();
+  const category = categorySlug
+    ? ctx.categories.find((cat) => cat.slug === categorySlug)
+    : null;
+
+  if (categorySlug && !category) {
+    return sendPage(req, res, {
+      status: 404,
+      title: '404',
+      body: pages.notFound({ locale: ctx.locale, categories: ctx.categories }).toString(),
+      noIndex: true,
+    });
+  }
+
+  const list = store.listProducts({
+    q,
+    category: category ? category.slug : '',
+    sort,
+    page: req.query.page,
+    perPage: 24,
+  });
+
+  const params = { q: q || undefined, category: category ? category.slug : undefined, sort };
+  return sendPage(req, res, {
+    title: category ? category.name : null,
+    description: category ? category.description : ctx.settings.tagline,
+    body: pages
+      .catalog({
+        locale: ctx.locale,
+        categories: ctx.categories.filter((cat) => cat.count > 0),
+        list: { ...list, items: list.items.map(augmentBrand) },
+        activeCategory: category ? category.slug : null,
+        q,
+        sort,
+        basePath: '/produkte',
+        params,
+      })
+      .toString(),
+  });
+}
+
+router.get('/produkte', catalogHandler);
+router.get('/produkt', catalogHandler);
+
+/** Pretty category URLs. */
+router.get('/kategoria/:slug', (req, res, next) => {
+  req.query.category = req.params.slug;
+  catalogHandler(req, res, next);
+});
+
+/* -------------------------------------------------------------- product */
+
+router.get('/produkt/:slug', (req, res) => {
+  const ctx = pageContext(req);
+  const raw = store.getProduct(req.params.slug);
+
+  if (!raw || raw.hidden) {
+    return sendPage(req, res, {
+      status: 404,
+      title: '404',
+      body: pages.notFound({ locale: ctx.locale, categories: ctx.categories }).toString(),
+      noIndex: true,
+    });
+  }
+
+  const product = augmentBrand(raw);
+  const related = store
+    .listProducts({ category: product.categorySlug || '', perPage: 5 })
+    .items.filter((item) => item.id !== product.id)
+    .slice(0, 4)
+    .map(augmentBrand);
+
+  return sendPage(req, res, {
+    title: product.name,
+    description: [product.brand, product.categoryName, product.warranty && `Garancioni: ${product.warranty}`]
+      .filter(Boolean)
+      .join(' · ') || product.name,
+    body: pages
+      .productDetail({
+        locale: ctx.locale,
+        settings: ctx.settings,
+        product,
+        related,
+        categories: ctx.categories,
+      })
+      .toString(),
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: product.name,
+      brand: product.brand ? { '@type': 'Brand', name: product.brand } : undefined,
+      sku: product.barcode || undefined,
+      gtin13: /^\d{13}$/.test(product.barcode) ? product.barcode : undefined,
+      image: product.images.length ? product.images : undefined,
+      description: product.description || product.name,
+      offers:
+        product.price !== null && product.price !== undefined
+          ? {
+              '@type': 'Offer',
+              price: product.price,
+              priceCurrency: 'EUR',
+              availability:
+                product.stock === 'out'
+                  ? 'https://schema.org/OutOfStock'
+                  : 'https://schema.org/InStock',
+            }
+          : undefined,
+      category: product.categoryName || undefined,
+    },
+  });
+});
+
+/* -------------------------------------------------------------- contact */
+
+router.get('/kontakt', (req, res) => {
+  const ctx = pageContext(req);
+  const sent = req.query.derguar === '1';
+  sendPage(req, res, {
+    title: 'Kontakt',
+    description: ctx.settings.tagline,
+    body: pages
+      .contact({ locale: ctx.locale, settings: ctx.settings, sent, error: null })
+      .toString(),
+  });
+});
+
+router.post('/kontakt', (req, res) => {
+  const ctx = pageContext(req);
+  const fail = (message, status = 400) =>
+    sendPage(req, res, {
+      status,
+      title: 'Kontakt',
+      body: pages
+        .contact({ locale: ctx.locale, settings: ctx.settings, sent: false, error: message })
+        .toString(),
+    });
+
+  // CSRF + honeypot + per-IP rate limit (contact forms are the classic spam target)
+  if (!csrf.verify(req.body._csrf)) return fail('Sesioni ka skaduar. Rifreskoni faqen dhe provoni përsëri.', 403);
+  if (String(req.body.website || '').trim()) return res.redirect(303, '/kontakt?derguar=1');
+
+  const limit = csrf.rateLimit({ key: `contact:${req.ip}`, max: 5, windowMs: 10 * 60 * 1000 });
+  if (!limit.allowed) {
+    return fail('Keni dërguar shumë mesazhe. Provoni përsëri pas 10 minutash.', 429);
+  }
+
+  store
+    .createMessage(req.body, { ip: req.ip })
+    .then((result) => {
+      if (!result.ok) return fail(result.error);
+      return res.redirect(303, `/kontakt?derguar=1${ctx.locale === 'sq' ? '' : `&lang=${ctx.locale}`}`);
+    })
+    .catch((err) => {
+      console.error('[contact] failed:', err);
+      return fail('Mesazhi nuk u dërgua. Provoni përsëri ose telefononi.', 500);
+    });
+});
+
+/* ---------------------------------------------------------------- about */
+
+router.get('/rreth-nesh', (req, res) => {
+  const ctx = pageContext(req);
+  sendPage(req, res, {
+    title: 'Rreth nesh',
+    description: ctx.settings.aboutSq || ctx.settings.tagline,
+    body: pages
+      .about({ locale: ctx.locale, settings: ctx.settings, stats: shopStats() })
+      .toString(),
+  });
+});
+
+/* ---------------------------------------------------------- robots/sitemap */
+
+router.get('/sitemap.xml', (req, res) => {
+  const base = config.publicUrl || `${req.protocol}://${req.get('host')}`;
+  const store_ = db.read();
+  const urls = ['/', '/produkte', '/kontakt', '/rreth-nesh']
+    .map((path) => `<url><loc>${base}${path}</loc></url>`)
+    .concat(
+      store_.categories.map(
+        (cat) => `<url><loc>${base}/kategoria/${cat.slug}</loc></url>`
+      )
+    )
+    .concat(
+      store_.products
+        .filter((p) => !p.hidden)
+        .map(
+          (p) =>
+            `<url><loc>${base}/produkt/${p.slug}</loc><lastmod>${String(p.updatedAt).slice(0, 10)}</lastmod></url>`
+        )
+    );
+  res.type('application/xml').send(
+    `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>`
+  );
+});
+
+router.get('/robots.txt', (req, res) => {
+  const base = config.publicUrl || `${req.protocol}://${req.get('host')}`;
+  res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: ${base}/sitemap.xml\n`);
+});
+
+module.exports = router;

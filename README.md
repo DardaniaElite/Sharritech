@@ -1,0 +1,189 @@
+# SharriTech
+
+Dyqan online për elektronikë dhe pajisje shtëpiake, me panel administrimi në shqip.
+
+Online store for electronics and home appliances, with an Albanian admin panel.
+
+---
+
+## Çka ka brenda / What's inside
+
+| | |
+|---|---|
+| **Storefront** | Homepage, catalogue with search/sort/filter, product pages, contact form, about page |
+| **Languages** | Albanian (default), English, German — switchable per URL (`?lang=en`) |
+| **Admin panel** | `/admin` — products, photos, categories, messages, settings, password |
+| **Products** | 235 imported from the old site, with prices, warranties, barcodes and specs |
+| **Backend** | Node.js + Express, JSON data store, zero native DB dependencies |
+| **Photos** | Drag-and-drop upload → auto-rotated, resized to 1400px, converted to WebP + thumbnails |
+| **Security** | Hashed passwords, session rotation, CSRF, brute-force lockout, CSP, upload re-encoding |
+| **Tests** | 49 automated tests (storefront, admin CRUD, security) + 4 audit scripts |
+
+---
+
+## Nisja e shpejtë / Quick start
+
+```bash
+# 1. Install dependencies
+npm install
+
+# 2. Import the catalogue from the old site (already done, safe to repeat)
+npm run setup
+
+# 3. Start
+npm start
+```
+
+Open:
+* Storefront — <http://localhost:3000>
+* Admin — <http://localhost:3000/admin>
+
+On the **first start** the server creates the first admin account and prints
+the credentials in the terminal, once:
+
+```
+================================================================
+  SharriTech — llogaria e parë e administratorit
+================================================================
+  Përdoruesi : admin
+  Fjalëkalimi: <generated>
+  Ndrysho fjalëkalimin pas hyrjes së parë!
+================================================================
+```
+
+You are forced to change that password on first login.
+
+> Lost the password? Run `npm run admin:reset` on the server. It prints a new
+> one and invalidates every existing session.
+
+---
+
+## Struktura / Project layout
+
+```
+server.js              HTTP entry point (boots the store, seeds admin, listens)
+src/
+  app.js               Express app factory (middleware, routes, error handling)
+  config.js            All configuration, driven by environment variables
+  db.js                JSON store: atomic writes, backups, serialised mutations
+  store.js             Domain logic: products, categories, users, sessions, settings
+  security.js          Hashing, tokens, brute-force limiter, CSP headers, input cleaning
+  csrf.js              Stateless CSRF for public forms + rate limiting
+  uploads.js           Multer setup, magic-byte sniffing, safe persistence
+  image.js             sharp pipeline: resize, WebP, thumbnails
+  i18n.js              SQ / EN / DE dictionaries
+  logger.js            Request logging + audit trail
+  routes/
+    public.js          Storefront routes, sitemap, legacy redirects
+    admin.js           Admin routes (all POSTs CSRF + session protected)
+  views/               Server-rendered HTML (no client framework needed)
+public/
+  css/site.css         Single design system for storefront + admin
+  js/site.js           Progressive enhancement (drawer, gallery) — optional
+  js/admin.js          Admin enhancements (confirm, previews) — optional
+data/store.json        The catalogue + users (git-ignored, back this up)
+uploads/               Product photos (git-ignored, back this up)
+legacy/                The original site, repaired and archived
+scripts/               Migration, optimisation, audit and backup tools
+tests/                 Automated test suite
+```
+
+---
+
+## Komandat / Commands
+
+| Command | What it does |
+|---|---|
+| `npm start` | Production start |
+| `npm run dev` | Start with auto-reload |
+| `npm run setup` | Import legacy catalogue + optimise all images |
+| `npm run migrate` | Import products from `legacy/*.html` (idempotent) |
+| `npm run optimize` | Re-generate WebP images + thumbnails |
+| `npm run admin:reset` | Reset the admin password, print a new one |
+| `npm run backup` | Copy `store.json` + `uploads/` into `backups/` |
+| `npm test` | Run all 57 tests |
+| `npm run test:audit` | Crawl every page, check links/images/headings |
+| `npm run test:html` | Validate rendered HTML |
+| `npm run lint` | ESLint + Stylelint |
+
+Other audit tools:
+
+```bash
+node scripts/check-catalogue.js    # data integrity: prices, images, categories
+node scripts/check-responsive.js   # 320→1920px layout analysis
+```
+
+---
+
+## Administrimi / Admin panel
+
+| Page | What you can do |
+|---|---|
+| **Përmbledhje** | Counts, newest products, latest messages |
+| **Produktet** | Search/filter, add, edit, delete, hide, feature, change price, stock |
+| **Produktet → Fotot** | Upload several photos by drag-and-drop, choose the cover, delete |
+| **Kategoritë** | Add, rename (SQ/EN/DE), reorder, delete (products are kept) |
+| **Mesazhet** | Read contact-form messages, mark read/unread, delete |
+| **Cilësimet** | Phone, WhatsApp, email, address, hours, social links, about text |
+| **Llogaria** | Change password, log out of all devices |
+
+Every screen works as a plain HTML form — JavaScript only adds polish
+(drag-and-drop previews, confirm dialogs, unsaved-changes warning).
+
+---
+
+## Konfigurimi / Configuration
+
+Copy `.env.example` → `.env` (or set the same variables in your host's dashboard).
+The important ones:
+
+```ini
+PUBLIC_URL=https://your-domain.com   # for canonical URLs + sitemap
+DATA_DIR=/var/data                   # PERSISTENT volume for the catalogue
+UPLOAD_DIR=/var/data/uploads         # PERSISTENT volume for photos
+ADMIN_PASSWORD=...                   # only read when the first admin is created
+COOKIE_SECURE=true                   # requires HTTPS
+TRUST_PROXY=true                     # behind Nginx/Render/Railway
+```
+
+Deployment walkthrough: **[docs/DEPLOY.md](docs/DEPLOY.md)**
+Full audit — what was found, fixed and verified: **[docs/AUDIT-REPORT.md](docs/AUDIT-REPORT.md)**
+
+---
+
+## Hapat e parë / First-run checklist
+
+After the first `npm start` the console prints a one-time admin password. Then:
+
+1. Log in at `/admin` with `admin` and that password — you are forced to pick a new one.
+2. Open **Cilësimet** (Settings). The yellow banner lists every field still holding a
+   placeholder value (phone, WhatsApp, address, socials). Fill in the real shop details
+   and save; the banner disappears once nothing is left.
+3. Review the 235 imported products and fix any price or photo that is wrong.
+4. Send a test message through the contact form and confirm it appears in **Mesazhet**.
+
+The dashboard shows the same banner until step 2 is done, so placeholder contact details
+cannot be published by accident.
+
+## Kufizimet e njohura / Known limitations
+
+* **No shopping cart or online payment.** The old site had none either. Products
+  are showcased and customers call, WhatsApp or use the contact form. Adding
+  checkout requires a payment provider (Stripe/PayPal) and business decisions
+  that cannot be made in code alone.
+* **Single admin account by design.** The data model supports editor accounts
+  (`role: 'editor'`), but the UI for inviting staff is not built.
+* **JSON storage.** Fine for thousands of products and a few writes per day.
+  For many simultaneous editors or tens of thousands of products, migrate to
+  Postgres — the data shape maps 1:1 onto tables.
+* **Placeholder business details** (phone, address, hours) must be replaced in
+  *Admin → Cilësimet* before going live.
+* **Browser-level visual QA** was not possible in the build environment (no
+  browser available). Layout was verified by static CSS analysis across the
+  320/375/430/768/1024/1440/1920 px breakpoints; see `docs/AUDIT-REPORT.md`.
+
+---
+
+## Licenca / License
+
+Private project. All product names and brands belong to their respective owners.

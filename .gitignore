@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Runtime data (contains the catalogue, users and sessions — never commit)
+data/
+.env
+.env.local
+
+# Uploaded product photos are content, not code. Keep the folder, ignore the files.
+uploads/*
+!uploads/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Tooling / OS
+.DS_Store
+Thumbs.db
+coverage/
+*.log
+/tmp/
+.htmlvalidatecache
