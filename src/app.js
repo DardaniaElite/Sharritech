@@ -1,0 +1,246 @@
+'use strict';
+
+/**
+ * Express application factory (kept separate from server.js so tests can mount
+ * the app without binding a port).
+ */
+
+const path = require('path');
+const express = require('express');
+const config = require('./config');
+const security = require('./security');
+const logger = require('./logger');
+const store = require('./store');
+const db = require('./db');
+
+function parseCookies(header) {
+  const out = {};
+  if (!header) return out;
+  header.split(';').forEach((pair) => {
+    const index = pair.indexOf('=');
+    if (index === -1) return;
+    const key = pair.slice(0, index).trim();
+    const value = pair.slice(index + 1).trim();
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(value);
+      } catch {
+        out[key] = value;
+      }
+    }
+  });
+  return out;
+}
+
+function cookieParser() {
+  return (req, res, next) => {
+    req.cookies = parseCookies(req.headers.cookie);
+    next();
+  };
+}
+
+function requireAuth() {
+  return (req, res, next) => {
+    // Allow the login screen and its POST through.
+    if (req.path === '/login') return next();
+
+    const token = req.cookies?.[config.session.cookieName];
+    const found = store.getSessionByToken(token);
+    if (!found) {
+      res.clearCookie(config.session.cookieName, { path: '/' });
+      return res.redirect(303, '/admin/login?sesion=1');
+    }
+    req.user = found.user;
+    req.session = found.session;
+    // Light-touch sliding expiry: refresh once a day.
+    const remaining = new Date(found.session.expiresAt).getTime() - Date.now();
+    if (remaining < config.session.ttlMs - 24 * 60 * 60 * 1000) {
+      res.cookie(config.session.cookieName, token, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: config.session.secure,
+        maxAge: config.session.ttlMs,
+        path: '/',
+      });
+    }
+    return next();
+  };
+}
+
+function createApp() {
+  const app = express();
+
+  app.disable('x-powered-by');
+  if (config.security.trustProxy) app.set('trust proxy', 1);
+
+  app.use(security.securityHeaders());
+  app.use(logger.requestLogger());
+  app.use(cookieParser());
+  app.use(express.urlencoded({ extended: false, limit: '64kb' }));
+  app.use(express.json({ limit: '64kb' }));
+
+  // Static assets with sane caching: content-hashed-ish names get long cache,
+  // CSS/JS get a short one so deploys are picked up quickly.
+  app.use(
+    '/css',
+    express.static(path.join(config.root, 'public', 'css'), { maxAge: '1h', fallthrough: false })
+  );
+  app.use(
+    '/js',
+    express.static(path.join(config.root, 'public', 'js'), { maxAge: '1h', fallthrough: false })
+  );
+  // Never expose uploads/originals (raw pre-optimisation files) over HTTP.
+  app.use('/uploads/originals', (req, res) => res.status(404).type('text').send('Not found'));
+  app.use(
+    '/uploads',
+    express.static(config.uploadDir, {
+      dotfiles: 'deny',
+      maxAge: '30d',
+      immutable: true,
+      setHeaders(res) {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        // Never execute anything that lands in the uploads directory.
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      },
+    })
+  );
+  app.get('/favicon.svg', (req, res) => {
+    res.type('image/svg+xml').set('Cache-Control', 'public, max-age=604800').send(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#234fd0"/><text x="32" y="43" font-family="system-ui,sans-serif" font-size="28" font-weight="800" fill="#fff" text-anchor="middle">ST</text></svg>`
+    );
+  });
+
+  const publicRoutes = require('./routes/public');
+  const adminRoutes = require('./routes/admin');
+
+  app.use('/admin', requireAuth(), adminRoutes);
+  app.use(publicRoutes);
+
+  /**
+   * Legacy URL compatibility.
+   *
+   * Every old flat page (/tv10.html, /frigo5.html, …) must 301 to the product
+   * page that now holds that data, otherwise Google keeps serving dead URLs and
+   * any external link breaks. Pages that were duplicates of another product
+   * redirect to the canonical one; pages that held no product data fall back to
+   * their category.
+   */
+  const LEGACY_ALIASES = {
+    // duplicate pages -> the legacy page that actually holds the product
+    // pages with no usable product data -> the closest category
+    'tv7.html': 'tv38.html',              // same item, this copy has no barcode
+    'frigo5.html': 'frigo10.html',        // duplicate of an already-imported page
+    'frizi7.html': 'frizi5.html',
+    'furra14.html': 'furra10.html',
+    'lavatriqe5.html': 'lavatriqe27.html',
+    'thithese14.html': '/kategoria/thithese',
+    'furra15.html': '/kategoria/furra', // empty placeholder page
+    'furra16.html': '/kategoria/furra', // empty placeholder page
+    'kufje1.html': '/produkte',         // empty page, no product
+    'frigo41.html': '/kategoria/frigorifer',
+    'frigo42.html': '/kategoria/frigorifer',
+    'frigo43.html': '/kategoria/frigorifer',
+    'aspirator1.html': '/kategoria/tv',
+    'aspirator2.html': '/kategoria/tv',
+    'aparatuji.html': '/produkte',
+    'kufje.html': '/produkte',
+  };
+
+  app.get('/:legacy([^/]+\.html)', (req, res, next) => {
+    const legacyUrl = req.params.legacy.toLowerCase();
+
+    const alias = LEGACY_ALIASES[legacyUrl];
+    if (alias && alias.startsWith('/')) return res.redirect(301, alias);
+    if (alias && alias !== legacyUrl) {
+      // Another legacy page owns the product data — follow it.
+      const canonical = db.read().products.find(
+        (p) => String(p.legacyUrl || '').toLowerCase() === alias
+      );
+      if (canonical) return res.redirect(301, `/produkt/${canonical.slug}`);
+    }
+
+    const product = db.read().products.find(
+      (p) => String(p.legacyUrl || '').toLowerCase() === legacyUrl
+    );
+    if (product) return res.redirect(301, `/produkt/${product.slug}`);
+
+    return next();
+  });
+
+  // Old category pages -> new category URLs.
+  const legacyCategories = {
+    'TV.html': '/kategoria/tv',
+    'Frigorifer.html': '/kategoria/frigorifer',
+    'frizat.html': '/kategoria/frizat',
+    'lavatriqe.html': '/kategoria/lavatriqe',
+    'enelarese.html': '/kategoria/enelarese',
+    'Shporetelektrik.html': '/kategoria/shporet',
+    'thithese.html': '/kategoria/thithese',
+    'bojler.html': '/kategoria/bojler',
+    'klima.html': '/kategoria/klima',
+    'mikroval.html': '/kategoria/mikroval',
+    'telefon.html': '/kategoria/telefon',
+    'tablet.html': '/kategoria/tablet',
+    'trotinet.html': '/kategoria/trotinet',
+    'kositese.html': '/kategoria/kositese',
+    'pllaka.html': '/kategoria/pllaka',
+    'smartwatch.html': '/kategoria/smartwatch',
+    'index.html': '/',
+    'kontakti.html': '/kontakt',
+  };
+  for (const [from, to] of Object.entries(legacyCategories)) {
+    app.get(`/${from}`, (req, res) => res.redirect(301, to));
+  }
+
+  // 404
+  app.use((req, res) => {
+    const pages = require('./views/pages');
+    const { layout } = require('./views/layout');
+    const { normalizeLocale, negotiate } = require('./i18n');
+    const locale = req.query.lang ? normalizeLocale(req.query.lang) : negotiate(req.headers['accept-language']);
+    const settings = db.read().settings;
+    res.status(404).type('html').send(
+      layout({
+        title: '404',
+        locale,
+        settings,
+        categories: store.listCategories(),
+        body: pages.notFound({ locale, categories: store.listCategories() }).toString(),
+        noIndex: true,
+        path: req.originalUrl,
+      }).toString()
+    );
+  });
+
+  // Error handler — never leak stack traces to the client.
+  app.use((err, req, res, next) => {
+    const status = err.status || (err.code === 'LIMIT_FILE_SIZE' ? 413 : 500);
+    logger.error('unhandled', { path: req.path, message: err.message, status });
+
+    const wantsHtml = !req.path.startsWith('/api') && req.accepts('html');
+    if (!wantsHtml) {
+      return res.status(status).json({ error: status === 413 ? 'Skedar shumë i madh.' : 'Gabim i brendshëm.' });
+    }
+    const message =
+      status === 413
+        ? 'Skedari është shumë i madh (max 8 MB për foto).'
+        : status === 400
+        ? err.message
+        : 'Diçka shkoi keq. Provoni përsëri.';
+
+    if (req.user) {
+      const views = require('./views/admin');
+      const user = { ...store.publicUser(req.user), __csrf: req.session?.csrf || '' };
+      return res.status(status).type('html').send(
+        views
+          .errorPage({ user, stats: store.dashboardStats(), title: 'Gabim', message })
+          .toString()
+      );
+    }
+    return res.status(status).type('text').send(message);
+  });
+
+  return app;
+}
+
+module.exports = { createApp };

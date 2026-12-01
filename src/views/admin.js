@@ -1,0 +1,966 @@
+'use strict';
+
+/**
+ * Admin panel views — server-rendered, progressive-enhancement forms.
+ * Every action also works without JavaScript (real POST + redirect).
+ */
+
+const { html, raw, formatPrice, formatDate, formatDateTime, initials, qs, truncate } = require('./helpers');
+const { icon } = require('./icons');
+const { thumbFor } = require('../image');
+
+/* --------------------------------------------------------------- layout */
+
+const NAV = [
+  { href: '/admin', icon: 'chart', label: 'Përmbledhje', key: 'dashboard' },
+  { href: '/admin/produktet', icon: 'box', label: 'Produktet', key: 'products' },
+  { href: '/admin/kategorite', icon: 'grid', label: 'Kategoritë', key: 'categories' },
+  { href: '/admin/mesazhet', icon: 'inbox', label: 'Mesazhet', key: 'messages' },
+  { href: '/admin/cilesimet', icon: 'cog', label: 'Cilësimet', key: 'settings' },
+  { href: '/admin/llogaria', icon: 'user', label: 'Llogaria', key: 'account' },
+];
+
+function adminLayout({ title, active, user, stats, body, flash, topActions = '', wide = false }) {
+  const nav = NAV.map(
+    (item) => html`
+      <a href="${item.href}" ${raw(active === item.key ? 'aria-current="page"' : '')}>
+        ${raw(icon(item.icon, { size: 18 }))}
+        <span>${item.label}</span>
+        ${item.key === 'messages' && stats && stats.unreadMessages > 0
+          ? html`<span class="pill">${stats.unreadMessages}</span>`
+          : ''}
+      </a>
+    `
+  );
+
+  return html`<!DOCTYPE html>
+<html lang="sq">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>${title} — SharriTech Admin</title>
+  <link rel="stylesheet" href="/css/site.css">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#0b1120">
+</head>
+<body class="admin-body">
+  <div class="admin-shell">
+    <aside class="admin-side">
+      <a href="/admin" class="brand">
+        <span class="brand-mark">ST</span>
+        <span class="brand-text">
+          <span class="brand-name">Sharri<em>Tech</em></span>
+          <span class="brand-tag">Panel administrimi</span>
+        </span>
+      </a>
+      <nav class="admin-nav" aria-label="Admin">${nav}</nav>
+      <div class="admin-side-foot">
+        <div class="admin-user">
+          <span class="avatar">${initials(user.displayName || user.username)}</span>
+          <div class="meta">
+            <b>${user.displayName || user.username}</b>
+            <span>${user.role === 'admin' ? 'Administrator' : 'Editor'}</span>
+          </div>
+        </div>
+        <form method="post" action="/admin/logout">
+          <input type="hidden" name="_csrf" value="${user.__csrf || ''}">
+          <button class="btn btn-sm btn-light btn-block" type="submit">
+            ${raw(icon('logout', { size: 15 }))} Dilni
+          </button>
+        </form>
+        <a class="btn btn-sm btn-ghost btn-block btn-on-dark" href="/" target="_blank" rel="noopener">
+          ${raw(icon('eye', { size: 15 }))} Shiko faqen
+        </a>
+      </div>
+    </aside>
+
+    <div class="admin-main">
+      <header class="admin-top">
+        <h1>${title}</h1>
+        <div class="actions">${topActions}</div>
+      </header>
+      <div class="admin-content" ${raw(wide ? 'class="admin-content-wide"' : '')}>
+        ${user.mustChangePassword
+          ? html`<div class="alert-banner">
+              ${raw(icon('lock', { size: 17 }))}
+              <span>Po përdorni fjalëkalimin e përkohshëm. <a class="link-strong">Ndryshojeni tani</a>.</span>
+            </div>`
+          : ''}
+        ${flash && flash.type
+          ? html`<div class="alert ${flash.type === 'error' ? 'alert-err' : flash.type === 'warn' ? 'alert-warn' : 'alert-ok'}">
+              ${raw(icon(flash.type === 'error' ? 'alert' : flash.type === 'warn' ? 'info' : 'check', { size: 18 }))}
+              <span>${flash.message}</span>
+            </div>`
+          : ''}
+        ${raw(body)}
+      </div>
+    </div>
+  </div>
+  <script src="/js/admin.js" defer></script>
+</body>
+</html>`;
+}
+
+/* ----------------------------------------------------------------- login */
+
+function loginPage({ csrf, error, notice, username = '', locked = false }) {
+  return html`<!DOCTYPE html>
+<html lang="sq">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Hyrje — SharriTech Admin</title>
+  <link rel="stylesheet" href="/css/site.css">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+  <div class="login-wrap">
+    <div class="login-card">
+      <a href="/" class="brand">
+        <span class="brand-mark">ST</span>
+        <span class="brand-text">
+          <span class="brand-name">Sharri<em>Tech</em></span>
+          <span class="brand-tag">Panel administrimi</span>
+        </span>
+      </a>
+      <h1>Hyrje</h1>
+      <p class="sub">Vetëm për stafin e dyqanit.</p>
+
+      ${notice ? html`<div class="alert alert-warn">${raw(icon('info', { size: 17 }))} ${notice}</div>` : ''}
+      ${error ? html`<div class="alert alert-err">${raw(icon('alert', { size: 17 }))} ${error}</div>` : ''}
+
+      <form method="post" action="/admin/login" autocomplete="on">
+        <input type="hidden" name="_csrf" value="${csrf || ''}">
+        <div class="field">
+          <label for="u">Përdoruesi</label>
+          <input class="input" id="u" name="username" type="text" value="${username}" required autofocus
+                 autocomplete="username" autocapitalize="none" spellcheck="false" ${raw(locked ? 'disabled' : '')}>
+        </div>
+        <div class="field">
+          <label for="p">Fjalëkalimi</label>
+          <input class="input" id="p" name="password" type="password" required
+                 autocomplete="current-password" ${raw(locked ? 'disabled' : '')}>
+        </div>
+        <button class="btn btn-block" type="submit" ${raw(locked ? 'disabled' : '')}>
+          ${raw(icon('lock', { size: 17 }))} Hyr
+        </button>
+      </form>
+
+      <p class="tiny muted mt-18 text-center">
+        <a href="/" class="link-strong">← Kthehu në faqen kryesore</a>
+      </p>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+/* ------------------------------------------------------------- dashboard */
+
+function dashboard({ user, stats, recent, messages, missing = [] }) {
+  return adminLayout({
+    title: 'Përmbledhje',
+    active: 'dashboard',
+    user,
+    stats,
+    body: html`
+      ${missing.length
+        ? html`
+          <div class="alert alert-warn alert-spread">
+            <div>
+              <strong>Ka të dhëna që duhen plotësuar.</strong>
+              Këto fusha kanë ende vlera shembull dhe shfaqen ashtu në faqen publike:
+              ${missing.map((field) => html`<span class="chip">${field.label}</span>`)}
+            </div>
+            <a class="btn btn-sm" href="/admin/cilesimet">Plotëso</a>
+          </div>
+        `
+        : ''}
+
+      <div class="stat-grid">
+        <div class="stat"><span class="ic">${raw(icon('box', { size: 20 }))}</span><div><b>${stats.products}</b><span>Produkte gjithsej</span></div></div>
+        <div class="stat"><span class="ic">${raw(icon('grid', { size: 20 }))}</span><div><b>${stats.categories}</b><span>Kategori</span></div></div>
+        <div class="stat"><span class="ic">${raw(icon('inbox', { size: 20 }))}</span><div><b>${stats.unreadMessages}</b><span>Mesazhe të palexuara</span></div></div>
+        <div class="stat"><span class="ic">${raw(icon('chart', { size: 20 }))}</span><div><b>${stats.addedThisWeek}</b><span>Shtuar këtë javë</span></div></div>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat"><span class="ic">${raw(icon('eye', { size: 20 }))}</span><div><b>${stats.hidden}</b><span>Të fshehur</span></div></div>
+        <div class="stat"><span class="ic">${raw(icon('alert', { size: 20 }))}</span><div><b>${stats.outOfStock}</b><span>Pa stok</span></div></div>
+        <div class="stat"><span class="ic">${raw(icon('user', { size: 20 }))}</span><div><b>${stats.activeSessions}</b><span>Sesione aktive</span></div></div>
+        <div class="stat"><span class="ic">${raw(icon('chat', { size: 20 }))}</span><div><b>${stats.messages}</b><span>Mesazhe gjithsej</span></div></div>
+      </div>
+
+      <div class="card-box">
+        <div class="card-box-head">
+          <h2>Produktet e fundit</h2>
+          <div class="actions"><a class="btn btn-sm btn-ghost" href="/admin/produktet">Të gjitha</a></div>
+        </div>
+        ${recent.length
+          ? html`
+            <div class="table-wrap">
+              <table class="data">
+                <thead><tr><th></th><th>Produkti</th><th>Çmimi</th><th>Shtuar</th><th></th></tr></thead>
+                <tbody>
+                  ${recent.map(
+                    (p) => html`
+                      <tr>
+                        <td class="thumb-cell">
+                          ${p.image
+                            ? html`<img src="${thumbFor(p.image)}" alt="" loading="lazy">`
+                            : html`<span class="noimg">${raw(icon('image', { size: 17 }))}</span>`}
+                        </td>
+                        <td>
+                          <a class="name" href="/admin/produktet/${p.id}">${p.name}</a>
+                          <div class="sub">${p.categoryName || 'Pa kategori'}</div>
+                        </td>
+                        <td class="mono">${formatPrice(p.price, p.currency) || '—'}</td>
+                        <td class="muted">${formatDate(p.createdAt)}</td>
+                        <td class="row-actions">
+                          <a class="btn btn-sm btn-ghost" href="/admin/produktet/${p.id}">Ndrysho</a>
+                        </td>
+                      </tr>
+                    `
+                  )}
+                </tbody>
+              </table>
+            </div>
+          `
+          : html`<div class="card-box-body muted">Nuk ka produkte ende. <a class="link-strong" href="/admin/produktet/i-re">Shtoni të parin</a>.</div>`}
+      </div>
+
+      <div class="card-box">
+        <div class="card-box-head">
+          <h2>Mesazhet e fundit</h2>
+          <div class="actions"><a class="btn btn-sm btn-ghost" href="/admin/mesazhet">Të gjitha</a></div>
+        </div>
+        ${messages.length
+          ? html`
+            <div class="table-wrap">
+              <table class="data">
+                <thead><tr><th>Nga</th><th>Mesazhi</th><th>Data</th><th></th></tr></thead>
+                <tbody>
+                  ${messages.map(
+                    (m) => html`
+                      <tr>
+                        <td><b>${m.name}</b><div class="sub">${m.email || m.phone || '—'}</div></td>
+                        <td>${truncate(m.message, 76)}</td>
+                        <td class="muted">${formatDate(m.createdAt)}</td>
+                        <td class="row-actions">
+                          ${!m.read ? html`<span class="tag tag-brand">e re</span>` : ''}
+                          <a class="btn btn-sm btn-ghost" href="/admin/mesazhet">Shiko</a>
+                        </td>
+                      </tr>
+                    `
+                  )}
+                </tbody>
+              </table>
+            </div>
+          `
+          : html`<div class="card-box-body muted">Nuk ka mesazhe.</div>`}
+      </div>
+    `,
+  });
+}
+
+/* -------------------------------------------------------------- products */
+
+function productsList({ user, stats, products, categories, filters, flash, page, pages, total }) {
+  const csrf = user.__csrf;
+
+  return adminLayout({
+    title: 'Produktet',
+    active: 'products',
+    user,
+    stats,
+    flash,
+    topActions: html`<a class="btn btn-sm btn-ghost" href="/admin/produktet/eksport">Eksporto CSV</a>
+      <a class="btn btn-sm" href="/admin/produktet/i-re">${raw(icon('plus', { size: 16 }))} Produkt i re</a>`,
+    body: html`
+      <div class="card-box">
+        <div class="card-box-head">
+          <form method="get" action="/admin/produktet" class="filter-bar">
+            <div class="search-box">
+              ${raw(icon('search', { size: 17 }))}
+              <input type="search" name="q" value="${filters.q || ''}" placeholder="Kërko emër, barkod…">
+            </div>
+            <div class="select-wrap">
+              <select name="category" data-autosubmit>
+                <option value="">Të gjitha kategoritë</option>
+                ${categories.map(
+                  (cat) => html`<option value="${cat.slug}" ${raw(filters.category === cat.slug ? 'selected' : '')}>${cat.name} (${cat.count})</option>`
+                )}
+              </select>
+              ${raw(icon('sliders', { size: 15 }))}
+            </div>
+            <div class="select-wrap">
+              <select name="stock" data-autosubmit>
+                <option value="">Stoku: të gjitha</option>
+                <option value="in" ${raw(filters.stock === 'in' ? 'selected' : '')}>Në stok</option>
+                <option value="low" ${raw(filters.stock === 'low' ? 'selected' : '')}>Stok i ulët</option>
+                <option value="out" ${raw(filters.stock === 'out' ? 'selected' : '')}>Pa stok</option>
+              </select>
+              ${raw(icon('sliders', { size: 15 }))}
+            </div>
+            <div class="select-wrap">
+              <select name="visible" data-autosubmit>
+                <option value="">Dukshmëria: të gjitha</option>
+                <option value="shown" ${raw(filters.visible === 'shown' ? 'selected' : '')}>Të dukshme</option>
+                <option value="hidden" ${raw(filters.visible === 'hidden' ? 'selected' : '')}>Të fshehura</option>
+              </select>
+              ${raw(icon('sliders', { size: 15 }))}
+            </div>
+            <button class="btn btn-sm btn-ghost" type="submit">Filtro</button>
+          </form>
+          <div class="actions"><span class="small muted">${total} produkte</span></div>
+        </div>
+
+        ${products.length
+          ? html`
+            <div class="table-wrap">
+              <table class="data">
+                <thead>
+                  <tr>
+                    <th></th>
+                    <th>Produkti</th>
+                    <th>Kategoria</th>
+                    <th>Çmimi</th>
+                    <th>Stoku</th>
+                    <th>Statusi</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${products.map(
+                    (p) => html`
+                      <tr>
+                        <td class="thumb-cell">
+                          ${p.image
+                            ? html`<img src="${thumbFor(p.image)}" alt="" loading="lazy">`
+                            : html`<span class="noimg">${raw(icon('image', { size: 17 }))}</span>`}
+                        </td>
+                        <td>
+                          <a class="name" href="/admin/produktet/${p.id}">${p.name}</a>
+                          <div class="sub">${p.brand || '—'}${p.barcode ? ` · ${p.barcode}` : ''}</div>
+                        </td>
+                        <td class="muted">${p.categoryName || '—'}</td>
+                        <td class="mono">${formatPrice(p.price, p.currency) || '—'}</td>
+                        <td>
+                          ${p.stock === 'out'
+                            ? html`<span class="tag tag-err">pa stok</span>`
+                            : p.stock === 'low'
+                            ? html`<span class="tag tag-warn">i ulët</span>`
+                            : html`<span class="tag tag-ok">në stok</span>`}
+                        </td>
+                        <td>
+                          ${p.hidden ? html`<span class="tag">i fshehur</span>` : ''}
+                          ${p.featured ? html`<span class="tag tag-brand">top</span>` : ''}
+                          ${!p.hidden && !p.featured ? html`<span class="tag tag-ok">publik</span>` : ''}
+                        </td>
+                        <td class="row-actions">
+                          <a class="icon-btn" href="/produkt/${p.slug}" target="_blank" rel="noopener" title="Shiko në faqe">
+                            ${raw(icon('eye', { size: 17 }))}
+                          </a>
+                          <a class="icon-btn" href="/admin/produktet/${p.id}" title="Ndrysho">
+                            ${raw(icon('edit', { size: 17 }))}
+                          </a>
+                          <form method="post" action="/admin/produktet/${p.id}/fshi" data-confirm="Të fshihet «${p.name}»? Ky veprim nuk kthehet.">
+                            <input type="hidden" name="_csrf" value="${csrf}">
+                            <button class="icon-btn danger-text" type="submit" title="Fshi">
+                              ${raw(icon('trash', { size: 17 }))}
+                            </button>
+                          </form>
+                        </td>
+                      </tr>
+                    `
+                  )}
+                </tbody>
+              </table>
+            </div>
+          `
+          : html`<div class="card-box-body">
+              <div class="empty-state">
+                ${raw(icon('box', { size: 38, stroke: 1.2 }))}
+                <p>Asnjë produkt nuk përputhet me filtrat.</p>
+              </div>
+            </div>`}
+      </div>
+
+      ${pages > 1
+        ? html`<nav class="pagination" aria-label="Faqet">
+            ${page > 1 ? html`<a href="/admin/produktet${qs({ ...filters, page: page - 1 })}">‹</a>` : ''}
+            <span aria-current="page">${page} / ${pages}</span>
+            ${page < pages ? html`<a href="/admin/produktet${qs({ ...filters, page: page + 1 })}">›</a>` : ''}
+          </nav>`
+        : ''}
+    `,
+  });
+}
+
+function productForm({ user, stats, product, categories, flash, isNew }) {
+  const csrf = user.__csrf;
+  const action = isNew ? '/admin/produktet/i-re' : `/admin/produktet/${product.id}`;
+  const images = product.images || [];
+  const specsText = (product.specs || []).map((s) => `${s.label}: ${s.value}`).join('\n');
+
+  return adminLayout({
+    title: isNew ? 'Produkt i re' : product.name,
+    active: 'products',
+    user,
+    stats,
+    flash,
+    wide: true,
+    topActions: html`
+      ${!isNew ? html`<a class="btn btn-sm btn-ghost" href="/produkt/${product.slug}" target="_blank" rel="noopener">${raw(icon('eye', { size: 15 }))} Shiko</a>` : ''}
+      <a class="btn btn-sm btn-ghost" href="/admin/produktet">Anulo</a>
+      <button class="btn btn-sm" type="submit" form="product-form">${raw(icon('check', { size: 15 }))} Ruaj</button>`,
+    body: html`
+      <form id="product-form" method="post" action="${action}" enctype="multipart/form-data">
+        <input type="hidden" name="_csrf" value="${csrf}">
+        <div class="form-grid">
+          <div class="card-box">
+            <div class="card-box-head"><h2>Informacioni i produktit</h2></div>
+            <div class="card-box-body">
+              <div class="field">
+                <label for="name">Emri (shqip) *</label>
+                <input class="input" type="text" id="name" name="name" value="${product.name || ''}" required maxlength="140">
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="nameEn">Emri (anglisht)</label>
+                  <input class="input" type="text" id="nameEn" name="nameEn" value="${product.nameEn || ''}" maxlength="140">
+                </div>
+                <div class="field">
+                  <label for="nameDe">Emri (gjermanisht)</label>
+                  <input class="input" type="text" id="nameDe" name="nameDe" value="${product.nameDe || ''}" maxlength="140">
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="brand">Marka</label>
+                  <input class="input" type="text" id="brand" name="brand" value="${product.brand || ''}" maxlength="60" list="brands">
+                  <datalist id="brands">
+                    <option value="Samsung"></option><option value="LG"></option><option value="Philips"></option>
+                    <option value="Vivax"></option><option value="Vox"></option><option value="Bosch"></option>
+                    <option value="Beko"></option><option value="Gorenje"></option><option value="Midea"></option>
+                    <option value="Hisense"></option><option value="TCL"></option><option value="Tesla"></option>
+                  </datalist>
+                </div>
+                <div class="field">
+                  <label for="categoryId">Kategoria</label>
+                  <select class="select" id="categoryId" name="categoryId">
+                    <option value="">— Pa kategori —</option>
+                    ${categories.map(
+                      (cat) => html`<option value="${cat.id}" ${raw(product.categoryId === cat.id ? 'selected' : '')}>${cat.name}</option>`
+                    )}
+                  </select>
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="price">Çmimi (€)</label>
+                  <input class="input" id="price" name="price" inputmode="decimal" value="${product.price ?? ''}" placeholder="399.00">
+                  <span class="hint">Lëreni bosh për «çmim me kërkesë».</span>
+                </div>
+                <div class="field">
+                  <label for="oldPrice">Çmimi i vjetër (€)</label>
+                  <input class="input" id="oldPrice" name="oldPrice" inputmode="decimal" value="${product.oldPrice ?? ''}" placeholder="459.00">
+                  <span class="hint">Nëse plotësohet, shfaqet zbritja.</span>
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="warranty">Garancioni</label>
+                  <input class="input" type="text" id="warranty" name="warranty" value="${product.warranty || ''}" placeholder="2 vite" maxlength="40">
+                </div>
+                <div class="field">
+                  <label for="barcode">Barkodi</label>
+                  <input class="input" type="text" id="barcode" name="barcode" value="${product.barcode || ''}" maxlength="40" inputmode="numeric">
+                </div>
+              </div>
+              <div class="field">
+                <label for="description">Përshkrimi</label>
+                <textarea class="textarea" id="description" name="description" maxlength="4000" rows="4">${product.description || ''}</textarea>
+              </div>
+              <div class="field">
+                <label for="specs">Specifikimet</label>
+                <textarea class="textarea" id="specs" name="specs" rows="6" placeholder="Madhësia e ekranit: 55 inç&#10;Rezolucioni: 4K UHD">${specsText}</textarea>
+                <span class="hint">Një rresht për specifikim, formati: <code>Emri: Vlera</code></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-sticky">
+            <div class="card-box">
+              <div class="card-box-head"><h2>Publikimi</h2></div>
+              <div class="card-box-body">
+                <div class="field">
+                  <label for="stock">Stoku</label>
+                  <select class="select" id="stock" name="stock">
+                    <option value="in" ${raw(product.stock === 'in' || !product.stock ? 'selected' : '')}>Në stok</option>
+                    <option value="low" ${raw(product.stock === 'low' ? 'selected' : '')}>Stok i ulët</option>
+                    <option value="out" ${raw(product.stock === 'out' ? 'selected' : '')}>Pa stok</option>
+                  </select>
+                </div>
+                <label class="checkbox mb-10">
+                  <input type="checkbox" name="featured" value="1" ${raw(product.featured ? 'checked' : '')}>
+                  <span><b>Produkt kryesor</b><br><span class="hint">Shfaqet në faqen kryesore.</span></span>
+                </label>
+                <label class="checkbox">
+                  <input type="checkbox" name="hidden" value="1" ${raw(product.hidden ? 'checked' : '')}>
+                  <span><b>Fshih nga faqja</b><br><span class="hint">I padukshëm për vizitorët.</span></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="card-box">
+              <div class="card-box-head"><h2>Fotot</h2></div>
+              <div class="card-box-body">
+                <label class="dropzone" for="images" data-dropzone>
+                  ${raw(icon('upload', { size: 26 }))}
+                  <b>Zgjidhni ose tërhiqni foto</b>
+                  <span>JPG, PNG, WEBP ose AVIF · max 8 MB</span>
+                  <input id="images" name="images" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+                         multiple hidden data-image-input>
+                </label>
+                <div class="image-tiles" data-image-tiles>
+                  ${images.map(
+                    (src, index) => html`
+                      <div class="image-tile" data-existing-image>
+                        <img src="${src}" alt="">
+                        ${index === 0
+                          ? html`<span class="primary">Kryesore</span>`
+                          : html`<button type="submit" class="make-primary" name="makePrimary" value="${src}"
+                                   formaction="/admin/produktet/${product.id}/kryesore">Kryesore</button>`}
+                        <button type="submit" class="rm" name="removeImage" value="${src}"
+                                formaction="/admin/produktet/${product.id}/fshi-foto"
+                                onclick="return confirm('Të fshihet kjo foto?')" title="Fshi foton">
+                          ${raw(icon('close', { size: 12 }))}
+                        </button>
+                      </div>
+                    `
+                  )}
+                </div>
+                ${!isNew && images.length === 0 ? html`<p class="hint mt-10">Nuk ka foto. Ngarkoni të paktën një.</p>` : ''}
+              </div>
+            </div>
+
+            ${!isNew
+              ? html`
+                <div class="card-box">
+                  <div class="card-box-head"><h2>Adresa (URL)</h2></div>
+                  <div class="card-box-body">
+                    <div class="field">
+                      <input class="input" type="text" name="slug" value="${product.slug}" maxlength="80">
+                      <span class="hint">/produkt/${product.slug}</span>
+                    </div>
+                  </div>
+                </div>
+              `
+              : ''}
+          </div>
+        </div>
+      </form>
+
+      ${!isNew
+        ? html`
+          <div class="card-box card-box-danger">
+            <div class="card-box-head"><h2 class="danger-text">Zona e rrezikut</h2></div>
+            <div class="card-box-body row-split">
+              <p class="small muted">Fshirja e produktit është e përhershme. Fotot mbeten në server.</p>
+              <form method="post" action="/admin/produktet/${product.id}/fshi" data-confirm="Të fshihet përgjithmonë «${product.name}»?">
+                <input type="hidden" name="_csrf" value="${csrf}">
+                <button class="btn btn-sm btn-danger" type="submit">${raw(icon('trash', { size: 15 }))} Fshi produktin</button>
+              </form>
+            </div>
+          </div>
+        `
+        : ''}
+    `,
+  });
+}
+
+/* ------------------------------------------------------------ categories */
+
+function categoriesPage({ user, stats, categories, flash }) {
+  return adminLayout({
+    title: 'Kategoritë',
+    active: 'categories',
+    user,
+    stats,
+    flash,
+    body: html`
+      <div class="form-grid">
+        <div class="card-box">
+          <div class="card-box-head"><h2>Kategoritë ekzistuese</h2></div>
+          <div class="table-wrap">
+            <table class="data">
+              <thead><tr><th>Ikona</th><th>Emri</th><th>Slug</th><th>Produkte</th><th>Rendi</th><th></th></tr></thead>
+              <tbody>
+                ${categories.map(
+                  (cat) => html`
+                    <tr>
+                      <td class="text-brand">${raw(icon(cat.icon || 'box', { size: 20 }))}</td>
+                      <td class="name">${cat.name}</td>
+                      <td class="muted mono tiny">${cat.slug}</td>
+                      <td><span class="tag">${cat.count}</span></td>
+                      <td class="muted">${cat.order}</td>
+                      <td class="row-actions">
+                        <form method="post" action="/admin/kategorite/${cat.id}/fshi"
+                              data-confirm="Të fshihet kategoria «${cat.name}»? Produktet nuk fshihen, mbeten pa kategori.">
+                          <input type="hidden" name="_csrf" value="${user.__csrf}">
+                          <button class="icon-btn danger-text" type="submit" title="Fshi">${raw(icon('trash', { size: 16 }))}</button>
+                        </form>
+                      </td>
+                    </tr>
+                  `
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card-box">
+          <div class="card-box-head"><h2>Kategori e re</h2></div>
+          <div class="card-box-body">
+            <form method="post" action="/admin/kategorite">
+              <input type="hidden" name="_csrf" value="${user.__csrf}">
+              <div class="field">
+                <label for="cat-name">Emri (shqip) *</label>
+                <input class="input" id="cat-name" name="name" required maxlength="80" placeholder="Furra me mikrovalë">
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="cat-en">Emri (anglisht)</label>
+                  <input class="input" id="cat-en" name="nameEn" maxlength="80">
+                </div>
+                <div class="field">
+                  <label for="cat-de">Emri (gjermanisht)</label>
+                  <input class="input" id="cat-de" name="nameDe" maxlength="80">
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="cat-icon">Ikona</label>
+                  <select class="select" id="cat-icon" name="icon">
+                    <option value="box">Kuti</option>
+                    <option value="tv">Televizor</option>
+                    <option value="snowflake">Frigorifer</option>
+                    <option value="droplet">Ujë</option>
+                    <option value="flame">Zjarri</option>
+                    <option value="wind">Ajër</option>
+                    <option value="fan">Ventilator</option>
+                    <option value="mobile">Telefon</option>
+                    <option value="tablet">Tablet</option>
+                    <option value="bike">Trotinet</option>
+                    <option value="scissors">Kositese</option>
+                    <option value="grid">Pllaka</option>
+                    <option value="watch">Ora</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="cat-order">Rendi</label>
+                  <input class="input" id="cat-order" name="order" type="number" min="0" value="${categories.length}">
+                </div>
+              </div>
+              <div class="field">
+                <label for="cat-desc">Përshkrimi</label>
+                <input class="input" id="cat-desc" name="description" maxlength="300">
+              </div>
+              <button class="btn btn-block" type="submit">${raw(icon('plus', { size: 16 }))} Shto kategorinë</button>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-box">
+        <div class="card-box-head"><h2>Ndrysho kategoritë</h2></div>
+        <div class="card-box-body stack-14">
+          ${categories.map(
+            (cat) => html`
+              <form method="post" action="/admin/kategorite/${cat.id}" class="cat-edit-row">
+                <input type="hidden" name="_csrf" value="${user.__csrf}">
+                <div class="field mb-0">
+                  <label class="tiny muted">Emri</label>
+                  <input class="input" type="text" name="name" value="${cat.name}" maxlength="80">
+                </div>
+                <div class="field mb-0">
+                  <label class="tiny muted">Anglisht</label>
+                  <input class="input" type="text" name="nameEn" value="${cat.nameEn || ''}" maxlength="80">
+                </div>
+                <div class="field mb-0">
+                  <label class="tiny muted">Gjermanisht</label>
+                  <input class="input" type="text" name="nameDe" value="${cat.nameDe || ''}" maxlength="80">
+                </div>
+                <div class="field mb-0 w-max-220">
+                  <label class="tiny muted">Rendi</label>
+                  <input class="input" name="order" type="number" min="0" value="${cat.order}">
+                </div>
+                <button class="btn btn-sm" type="submit">Ruaj</button>
+              </form>
+            `
+          )}
+        </div>
+      </div>
+    `,
+  });
+}
+
+/* -------------------------------------------------------------- messages */
+
+function messagesPage({ user, stats, messages, flash }) {
+  return adminLayout({
+    title: 'Mesazhet',
+    active: 'messages',
+    user,
+    stats,
+    flash,
+    body: html`
+      ${messages.length
+        ? html`<div class="stack-14">
+            ${messages.map(
+              (m) => html`
+                <div class="card-box">
+                  <div class="card-box-head">
+                    <div>
+                      <h2>${m.name} ${!m.read ? html`<span class="tag tag-brand">e re</span>` : ''}</h2>
+                      <div class="sub small muted mt-4">
+                        ${m.email || ''}${m.email && m.phone ? ' · ' : ''}${m.phone || ''}
+                        · ${formatDateTime(m.createdAt)}
+                        ${m.subject ? ` · ${m.subject}` : ''}
+                      </div>
+                    </div>
+                    <div class="actions">
+                      <form method="post" action="/admin/mesazhet/${m.id}/lexuar">
+                        <input type="hidden" name="_csrf" value="${user.__csrf}">
+                        <input type="hidden" name="read" value="${m.read ? '0' : '1'}">
+                        <button class="btn btn-sm btn-ghost" type="submit">
+                          ${m.read ? 'Shëno si palexuar' : 'Shëno si lexuar'}
+                        </button>
+                      </form>
+                      <form method="post" action="/admin/mesazhet/${m.id}/fshi" data-confirm="Të fshihet mesazhi i ${m.name}?">
+                        <input type="hidden" name="_csrf" value="${user.__csrf}">
+                        <button class="icon-btn danger-text" type="submit">${raw(icon('trash', { size: 16 }))}</button>
+                      </form>
+                    </div>
+                  </div>
+                  <div class="card-box-body pre-line">${m.message}</div>
+                </div>
+              `
+            )}
+          </div>`
+        : html`<div class="card-box"><div class="card-box-body">
+            <div class="empty-state">${raw(icon('inbox', { size: 38, stroke: 1.2 }))}<p>Nuk ka mesazhe ende.</p></div>
+          </div></div>`}
+    `,
+  });
+}
+
+/* -------------------------------------------------------------- settings */
+
+function settingsPage({ user, stats, settings, flash, missing = [] }) {
+  const csrf = user.__csrf;
+  return adminLayout({
+    title: 'Cilësimet',
+    active: 'settings',
+    user,
+    stats,
+    flash,
+    wide: true,
+    body: html`
+      ${missing.length
+        ? html`
+          <div class="alert alert-warn">
+            <div>
+              <strong>Vlera shembull në përdorim:</strong>
+              ${missing.map((field) => html`<span class="chip">${field.label}</span>`)}
+              — zëvendësojini me të dhënat e vërteta të dyqanit.
+            </div>
+          </div>
+        `
+        : ''}
+      <form method="post" action="/admin/cilesimet">
+        <input type="hidden" name="_csrf" value="${csrf}">
+        <div class="form-grid">
+          <div class="card-box">
+            <div class="card-box-head"><h2>Të dhënat e dyqanit</h2></div>
+            <div class="card-box-body">
+              <div class="field-row">
+                <div class="field">
+                  <label for="s-brand">Emri i dyqanit</label>
+                  <input class="input" id="s-brand" name="brandName" value="${settings.brandName}" maxlength="60">
+                </div>
+                <div class="field">
+                  <label for="s-tag">Slogani</label>
+                  <input class="input" id="s-tag" name="tagline" value="${settings.tagline}" maxlength="120">
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="s-phone">Telefon</label>
+                  <input class="input" id="s-phone" name="phone" value="${settings.phone}" maxlength="40" placeholder="+383 44 123 456">
+                </div>
+                <div class="field">
+                  <label for="s-wa">WhatsApp</label>
+                  <input class="input" id="s-wa" name="whatsapp" value="${settings.whatsapp}" maxlength="30" placeholder="38344123456">
+                  <span class="hint">Vetëm numra, me kod vendi.</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="s-email">Email</label>
+                <input class="input" id="s-email" name="email" type="email" value="${settings.email}" maxlength="120">
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="s-address">Adresa</label>
+                  <input class="input" id="s-address" name="address" value="${settings.address}" maxlength="200">
+                </div>
+                <div class="field">
+                  <label for="s-hours">Orari</label>
+                  <input class="input" id="s-hours" name="hours" value="${settings.hours}" maxlength="120">
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="s-ig">Instagram (URL)</label>
+                  <input class="input" id="s-ig" name="instagram" value="${settings.instagram}" maxlength="200" placeholder="https://instagram.com/…">
+                </div>
+                <div class="field">
+                  <label for="s-fb">Facebook (URL)</label>
+                  <input class="input" id="s-fb" name="facebook" value="${settings.facebook}" maxlength="200" placeholder="https://facebook.com/…">
+                </div>
+              </div>
+              <div class="field w-max-220">
+                <label for="s-years">Vite përvojë</label>
+                <input class="input" id="s-years" name="statsYears" type="number" min="0" max="99" value="${settings.statsYears}">
+              </div>
+            </div>
+          </div>
+
+          <div class="form-sticky">
+            <div class="card-box">
+              <div class="card-box-head"><h2>Rreth nesh</h2></div>
+              <div class="card-box-body">
+                <div class="field">
+                  <label for="s-about-sq">Shqip</label>
+                  <textarea class="textarea" id="s-about-sq" name="aboutSq" rows="5">${settings.aboutSq}</textarea>
+                </div>
+                <div class="field">
+                  <label for="s-about-en">English</label>
+                  <textarea class="textarea" id="s-about-en" name="aboutEn" rows="4">${settings.aboutEn || ''}</textarea>
+                </div>
+                <div class="field">
+                  <label for="s-about-de">Deutsch</label>
+                  <textarea class="textarea" id="s-about-de" name="aboutDe" rows="4">${settings.aboutDe || ''}</textarea>
+                </div>
+              </div>
+            </div>
+            <button class="btn btn-block" type="submit">${raw(icon('check', { size: 16 }))} Ruaj cilësimet</button>
+          </div>
+        </div>
+      </form>
+    `,
+  });
+}
+
+/* --------------------------------------------------------------- account */
+
+function accountPage({ user, stats, flash }) {
+  return adminLayout({
+    title: 'Llogaria',
+    active: 'account',
+    user,
+    stats,
+    flash,
+    body: html`
+      <div class="form-grid">
+        <div class="card-box">
+          <div class="card-box-head"><h2>Ndrysho fjalëkalimin</h2></div>
+          <div class="card-box-body">
+            ${user.mustChangePassword
+              ? html`<div class="alert alert-warn">${raw(icon('info', { size: 17 }))} Po përdorni fjalëkalimin e përkohshëm — ju lutemi ndryshojeni.</div>`
+              : ''}
+            <form method="post" action="/admin/llogaria/fjalekalimi">
+              <input type="hidden" name="_csrf" value="${user.__csrf}">
+              <div class="field">
+                <label for="cur">Fjalëkalimi aktual</label>
+                <input class="input" id="cur" name="currentPassword" type="password" required autocomplete="current-password">
+              </div>
+              <div class="field">
+                <label for="new">Fjalëkalimi i re</label>
+                <input class="input" id="new" name="newPassword" type="password" required minlength="10" autocomplete="new-password">
+                <span class="hint">Së paku 10 karaktere, me shkronja dhe numra.</span>
+              </div>
+              <div class="field">
+                <label for="new2">Përsërit fjalëkalimin</label>
+                <input class="input" id="new2" name="confirmPassword" type="password" required minlength="10" autocomplete="new-password">
+              </div>
+              <button class="btn" type="submit">Ndrysho fjalëkalimin</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="form-sticky">
+          <div class="card-box">
+            <div class="card-box-head"><h2>Informacioni i llogarisë</h2></div>
+            <div class="card-box-body">
+              <table class="spec-table">
+                <tr><th>Përdoruesi</th><td>${user.username}</td></tr>
+                <tr><th>Roli</th><td>${user.role}</td></tr>
+                <tr><th>Hyrja e fundit</th><td>${user.lastLoginAt ? formatDateTime(user.lastLoginAt) : '—'}</td></tr>
+                <tr><th>Krijuar</th><td>${formatDate(user.createdAt)}</td></tr>
+              </table>
+            </div>
+          </div>
+          ${!user.mustChangePassword
+            ? html`<div class="card-box">
+                <div class="card-box-head"><h2>Sesionet</h2></div>
+                <div class="card-box-body">
+                  <p class="small muted">Dilni nga të gjitha pajisjet ku jeni i kyçur.</p>
+                  <form method="post" action="/admin/llogaria/dil-nga-te-gjitha" data-confirm="Të dilni nga të gjitha pajisjet?">
+                    <input type="hidden" name="_csrf" value="${user.__csrf}">
+                    <button class="btn btn-ghost btn-block mt-10" type="submit">Dil nga të gjitha pajisjet</button>
+                  </form>
+                </div>
+              </div>`
+            : ''}
+        </div>
+      </div>
+    `,
+  });
+}
+
+/* ----------------------------------------------------------------- error */
+
+function errorPage({ user, stats, title, message }) {
+  return adminLayout({
+    title: title || 'Gabim',
+    active: '',
+    user,
+    stats,
+    body: html`
+      <div class="card-box"><div class="card-box-body">
+        <div class="empty-state">
+          ${raw(icon('alert', { size: 38, stroke: 1.2 }))}
+          <p>${message || 'Diçka shkoi keq.'}</p>
+          <a class="btn btn-sm btn-ghost mt-14" href="/admin">Kthehu</a>
+        </div>
+      </div></div>
+    `,
+  });
+}
+
+module.exports = {
+  adminLayout,
+  loginPage,
+  dashboard,
+  productsList,
+  productForm,
+  categoriesPage,
+  messagesPage,
+  settingsPage,
+  accountPage,
+  errorPage,
+};
