@@ -207,7 +207,10 @@ function createApp() {
         categories: store.listCategories(),
         body: pages.notFound({ locale, categories: store.listCategories() }).toString(),
         noIndex: true,
-        path: req.originalUrl,
+        // Do not use req.originalUrl here: the language switcher builds its
+        // links from `path`, and linking back to a URL that does not exist
+        // would keep the visitor on the error page.
+        path: '/',
       }).toString()
     );
   });

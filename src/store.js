@@ -174,7 +174,7 @@ async function changePassword(userId, currentPassword, newPassword) {
 
 /* --------------------------------------------------------------- products */
 
-const MAX_PRODUCTS_PER_PAGE = 200;
+const MAX_PRODUCTS_PER_PAGE = 500;
 
 /**
  * Parse a price typed by a human.

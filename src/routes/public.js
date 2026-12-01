@@ -157,12 +157,19 @@ function catalogHandler(req, res) {
     });
   }
 
+  // `perPage` is honoured when explicitly requested so the static exporter can
+  // render the whole catalogue onto one page; normal browsing stays at 24.
+  const requestedPerPage = Number.parseInt(req.query.perPage, 10);
+  const perPage = Number.isFinite(requestedPerPage)
+    ? Math.min(Math.max(requestedPerPage, 1), 500)
+    : 24;
+
   const list = store.listProducts({
     q,
     category: category ? category.slug : '',
     sort,
     page: req.query.page,
-    perPage: 24,
+    perPage,
   });
 
   const params = { q: q || undefined, category: category ? category.slug : undefined, sort };

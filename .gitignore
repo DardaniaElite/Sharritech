@@ -21,3 +21,6 @@ coverage/
 *.log
 /tmp/
 .htmlvalidatecache
+
+# Static export output (built by scripts/build-static.js, published by CI)
+/dist/
