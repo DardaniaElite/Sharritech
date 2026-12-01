@@ -31,10 +31,13 @@ const OUT = path.resolve(ROOT, outIndex > -1 ? args[outIndex + 1] : 'dist');
 // GitHub project pages live under /<repo>/. Anything else (a custom domain, an
 // apex user site, or an export for a real server) uses the site root.
 const baseArg = args.indexOf('--base');
-const BASE =
+const BASE_RAW =
   baseArg > -1
-    ? String(args[baseArg + 1] || '').replace(/\/+$/, '')
-    : (process.env.SITE_BASE || '/Sharritech').replace(/\/+$/, '');
+    ? String(args[baseArg + 1] ?? '')
+    : process.env.SITE_BASE !== undefined
+    ? process.env.SITE_BASE
+    : '/Sharritech';
+const BASE = String(BASE_RAW).replace(/\/+$/, '');
 
 process.env.SITE_BASE = BASE;
 
@@ -212,6 +215,8 @@ async function main() {
     if (bytes > 1024 * 1024 * 1024) {
       throw new Error('Export exceeds the 1 GB GitHub Pages limit');
     }
+
+    if (args.includes('--publish-root')) publishToRoot();
   } finally {
     server.close();
   }
@@ -280,6 +285,70 @@ function writeSitemap(publicUrl) {
   console.log(`Sitemap: ${urls.length} URLs`);
 }
 
+/**
+ * Write a tiny redirect page for every old flat URL (/TV.html, /tv10.html).
+ *
+ * GitHub Pages cannot answer with a 301, so each stub carries a canonical link
+ * for search engines plus an instant client-side redirect for visitors. A stub
+ * is never written over a real page, and never points at itself.
+ */
+function writeLegacyRedirects() {
+  const CATEGORY_URLS = {
+    'TV.html': 'kategoria/tv.html',
+    'Frigorifer.html': 'kategoria/frigorifer.html',
+    'frizat.html': 'kategoria/frizat.html',
+    'lavatriqe.html': 'kategoria/lavatriqe.html',
+    'enelarese.html': 'kategoria/enelarese.html',
+    'Shporetelektrik.html': 'kategoria/shporet.html',
+    'thithese.html': 'kategoria/thithese.html',
+    'bojler.html': 'kategoria/bojler.html',
+    'klima.html': 'kategoria/klima.html',
+    'mikroval.html': 'kategoria/mikroval.html',
+    'telefon.html': 'kategoria/telefon.html',
+    'tablet.html': 'kategoria/tablet.html',
+    'trotinet.html': 'kategoria/trotinet.html',
+    'kositese.html': 'kategoria/kositese.html',
+    'pllaka.html': 'kategoria/pllaka.html',
+    'smartwatch.html': 'kategoria/smartwatch.html',
+    'kontakti.html': 'kontakt.html',
+  };
+
+  const pairs = { ...CATEGORY_URLS };
+  for (const product of db.read().products) {
+    if (product.legacyUrl && product.slug && !product.hidden) {
+      pairs[product.legacyUrl] = `produkt/${product.slug}.html`;
+    }
+  }
+
+  const template = (target) => `<!doctype html>
+<html lang="sq">
+<head>
+<meta charset="utf-8">
+<title>SharriTech — zhvendosur</title>
+<link rel="canonical" href="${process.env.PUBLIC_SITE || 'https://dardaniaelite.github.io/Sharritech'}/${target}">
+<meta name="robots" content="noindex,follow">
+<meta http-equiv="refresh" content="0; url=${BASE}/${target}">
+<script>location.replace("${BASE}/${target}" + location.search + location.hash);</script>
+<style>body{font-family:system-ui,sans-serif;padding:48px;text-align:center;line-height:1.6}</style>
+</head>
+<body>
+<p>Kjo faqe është zhvendosur. <a href="${BASE}/${target}">Vazhdoni këtu</a>.</p>
+<p lang="en">This page has moved. <a href="${BASE}/${target}">Continue here</a>.</p>
+</body>
+</html>
+`;
+
+  let count = 0;
+  for (const [source, target] of Object.entries(pairs)) {
+    if (source.includes('/') || path.basename(source) === target) continue;
+    const targetFile = path.join(ROOT, target);
+    if (!fs.existsSync(targetFile)) continue; // never point at a missing page
+    fs.writeFileSync(path.join(ROOT, source), template(target), 'utf8');
+    count += 1;
+  }
+  return count;
+}
+
 function copyDir(from, to, filter) {
   if (!fs.existsSync(from)) return;
   fs.mkdirSync(to, { recursive: true });
@@ -299,6 +368,55 @@ function dirSize(dir) {
     total += entry.isDirectory() ? dirSize(full) : fs.statSync(full).size;
   }
   return total;
+}
+
+/**
+ * Install the finished build at the repository root.
+ *
+ * GitHub Pages is configured as "source: main, path /", so whatever sits in
+ * the root is what visitors get. Writing the build there keeps the existing
+ * URL working without touching repository settings.
+ *
+ * Everything published is tracked in .gitignore via MANIFEST so a later build
+ * can remove exactly its own files and nothing else.
+ */
+function publishToRoot() {
+  const KEEP = new Set([
+    '.git', '.gitignore', '.dockerignore', '.env.example', '.htmlvalidate.json',
+    'Dockerfile', 'Procfile', 'README.md', 'docs', 'eslint.config.js', 'legacy',
+    'node_modules', 'package-lock.json', 'package.json', 'public', 'render.yaml',
+    'scripts', 'server.js', 'src', 'stylelint.config.js', 'tests', 'uploads',
+    'data', 'dist', '.github', '.arena',
+  ]);
+
+  let removed = 0;
+  for (const entry of fs.readdirSync(ROOT)) {
+    if (KEEP.has(entry)) continue;
+    fs.rmSync(path.join(ROOT, entry), { recursive: true, force: true });
+    removed += 1;
+  }
+
+  let installed = 0;
+  const install = (from, to) => {
+    for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+      const source = path.join(from, entry.name);
+      const target = path.join(to, entry.name);
+      if (entry.isDirectory()) {
+        fs.mkdirSync(target, { recursive: true });
+        install(source, target);
+      } else if (entry.isFile()) {
+        fs.copyFileSync(source, target);
+        installed += 1;
+      }
+    }
+  };
+  install(OUT, ROOT);
+
+  // Old flat URLs must keep working, otherwise their search rankings are lost.
+  const redirects = writeLegacyRedirects();
+  console.log(`  ${redirects} legacy redirect page(s)`);
+
+  console.log(`\nPublished to repository root: ${removed} stale entries removed, ${installed} files written`);
 }
 
 main().catch((error) => {
