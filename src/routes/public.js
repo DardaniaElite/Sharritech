@@ -206,7 +206,7 @@ router.get('/produkt/:slug', (req, res) => {
   const ctx = pageContext(req);
   const raw = store.getProduct(req.params.slug);
 
-  if (!raw || raw.hidden) {
+  if (!raw || raw.hidden || raw.visible === false) {
     return sendPage(req, res, {
       status: 404,
       title: '404',

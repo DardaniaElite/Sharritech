@@ -130,7 +130,11 @@ async function main() {
   };
 
   const categories = data.categories;
-  const products = data.products.filter((p) => p.visible !== false);
+  // The public site hides a product via `hidden` (set when a price is missing);
+  // `visible` is a separate admin-side flag. Export only what is public.
+  const products = data.products.filter((p) => !p.hidden && p.visible !== false);
+  const hiddenCount = data.products.length - products.length;
+  if (hiddenCount) console.log(`${hiddenCount} hidden product(s) are not exported`);
 
   try {
     /* ---- home ---- */
