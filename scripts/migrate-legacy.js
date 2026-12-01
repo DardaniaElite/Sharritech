@@ -226,7 +226,7 @@ function detectCategoryFromFile(file, categoryCards = {}) {
   return null;
 }
 
-function legacyImageToUpload(imagePath) {
+async function legacyImageToUpload(imagePath) {
   if (!imagePath) return '';
   // Images live in various places: root, images/. We copy them into uploads/
   // so the new app has one predictable media directory.
@@ -246,7 +246,16 @@ function legacyImageToUpload(imagePath) {
       const target = path.join(uploadsDir, targetName);
       if (APPLY) {
         fs.mkdirSync(uploadsDir, { recursive: true });
-        if (!fs.existsSync(target)) fs.copyFileSync(candidate, target);
+        if (!fs.existsSync(target)) {
+          // Run the photo through the same pipeline the admin upload uses, so an
+          // imported shop has optimised WebP images and thumbnails rather than
+          // the multi-megabyte originals from the old site.
+          const result = await require('../src/image').optimizeBuffer(
+            fs.readFileSync(candidate),
+            `legacy-${hash}`
+          );
+          return result.path;
+        }
       }
       return `/uploads/${targetName}`;
     }
@@ -394,7 +403,7 @@ async function main() {
       warnings.push(`${file}: barcode ${barcode} also used by "${otherName}" — please correct in admin`);
     }
 
-    const image = legacyImageToUpload(page.image || (card && card.img));
+    const image = await legacyImageToUpload(page.image || (card && card.img));
 
     productsToCreate.push({
       id: db.id('prd'),
