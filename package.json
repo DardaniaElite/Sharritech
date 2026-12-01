@@ -20,7 +20,8 @@
     "test:html": "node scripts/_dump-pages.js /tmp/sharritech-pages && html-validate \"/tmp/sharritech-pages/*.html\"",
     "lint": "eslint src scripts server.js public/js && stylelint \"public/css/*.css\"",
     "optimize": "node scripts/optimize-images.js --apply",
-    "setup": "node scripts/migrate-legacy.js --apply && node scripts/optimize-images.js --apply"
+    "setup": "node scripts/migrate-legacy.js --apply && node scripts/optimize-images.js --apply",
+    "build:static": "node scripts/build-static.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

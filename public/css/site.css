@@ -472,6 +472,10 @@ p { text-wrap: pretty; }
   border: 1px dashed var(--line-strong); border-radius: var(--r-lg); background: var(--surface-2);
 }
 .empty-state svg { margin: 0 auto 12px; color: var(--ink-300); }
+.catalog-count {
+  margin: 0 0 14px; font-size: 0.86rem; color: var(--ink-600);
+}
+.catalog-count strong { color: var(--ink-900); font-variant-numeric: tabular-nums; }
 
 /* ----------------------------------------------------------- pagination */
 .pagination { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 40px 0 8px; flex-wrap: wrap; }

@@ -164,3 +164,17 @@ describe('public pages', () => {
     assert.ok(saved, 'message should be persisted');
   });
 });
+
+describe('visibility', () => {
+  test('a product marked not visible is absent from listings and its page 404s', async () => {
+    const hidden = store.listProducts({ includeHidden: true }).items.find((p) => p.visible === false);
+    if (!hidden) return; // seeded data may not contain one
+
+    const catalogue = await fetch(`${base}/produkte?perPage=500`);
+    const html = await catalogue.text();
+    assert.ok(!html.includes(`/produkt/${hidden.slug}`), 'not linked from the catalogue');
+
+    const page = await fetch(`${base}/produkt/${hidden.slug}`);
+    assert.equal(page.status, 404, 'direct visit is a 404, not a broken page');
+  });
+});

@@ -102,9 +102,16 @@ function decodeEntities(str) {
   return stripTags(str);
 }
 
-/** Where a legacy page lives: repository root first, then the archive. */
+/**
+ * Where a legacy page lives.
+ *
+ * The archive comes first: once the generated site is published at the
+ * repository root, the root holds redirect stubs and rendered pages that share
+ * filenames with the originals (TV.html, index.html). Reading those instead of
+ * the archive silently produced a 10-product catalogue.
+ */
 function resolveLegacy(file) {
-  for (const dir of [ROOT, path.join(ROOT, 'legacy')]) {
+  for (const dir of [path.join(ROOT, 'legacy'), ROOT]) {
     const candidate = path.join(dir, file);
     if (fs.existsSync(candidate)) return candidate;
   }
@@ -266,9 +273,16 @@ async function legacyImageToUpload(imagePath) {
 /* ------------------------------------------------------------------- main */
 
 function collect() {
-  const archives = [ROOT, path.join(ROOT, 'legacy')].filter((dir) =>
-    fs.existsSync(dir)
-  );
+  /**
+   * The archive under legacy/ is the source of truth. The repository root is
+   * only read when the archive does not exist yet (before the first repair),
+   * because the root also holds the generated static site once it is published.
+   */
+  const archiveDir = path.join(ROOT, 'legacy');
+  const archiveUsable =
+    fs.existsSync(archiveDir) &&
+    fs.readdirSync(archiveDir).some((file) => file.endsWith('.html'));
+  const archives = archiveUsable ? [archiveDir] : [ROOT].filter((dir) => fs.existsSync(dir));
   const htmlFiles = [];
   for (const dir of archives) {
     for (const file of fs.readdirSync(dir)) {

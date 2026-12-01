@@ -174,7 +174,7 @@ async function changePassword(userId, currentPassword, newPassword) {
 
 /* --------------------------------------------------------------- products */
 
-const MAX_PRODUCTS_PER_PAGE = 200;
+const MAX_PRODUCTS_PER_PAGE = 500;
 
 /**
  * Parse a price typed by a human.
@@ -353,7 +353,11 @@ function listProducts(query = {}) {
 
   const needle = String(q || '').trim().toLowerCase();
   let items = store.products.filter((p) => {
-    if (!includeHidden && p.hidden) return false;
+    // `hidden` is the admin switch; `visible: false` marks a product that is not
+    // ready to publish (for example one still missing a price). Both keep it off
+    // the storefront, and getProduct() applies the same rule so a card never
+    // links to a page that 404s.
+    if (!includeHidden && (p.hidden || p.visible === false)) return false;
     if (cat && p.categoryId !== cat.id) return false;
     if (featured !== null && Boolean(p.featured) !== Boolean(featured)) return false;
     if (!needle) return true;

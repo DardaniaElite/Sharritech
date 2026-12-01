@@ -169,7 +169,14 @@ function catalog({ locale, categories, list, activeCategory, q, sort, basePath, 
           basePath,
           params,
         })}
-        ${c.productGrid(list.items, locale)}
+        <div data-catalog>
+          <p class="catalog-count" data-catalog-count-wrap hidden>
+            <strong data-catalog-count>${list.items.length}</strong>
+            <span class="sr-only">${t(locale, 'common.results')}</span>
+          </p>
+          ${c.productGrid(list.items, locale)}
+          <p class="empty-state" data-catalog-empty hidden>${t(locale, 'common.noResults')}</p>
+        </div>
         ${c.pagination({
           page: list.page,
           pages: list.pages,

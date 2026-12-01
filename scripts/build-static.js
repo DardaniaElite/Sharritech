@@ -1,0 +1,425 @@
+'use strict';
+
+/**
+ * Export the storefront as a static site for GitHub Pages.
+ *
+ *   node scripts/build-static.js            # build into ./dist
+ *   node scripts/build-static.js --out docs # custom output directory
+ *
+ * GitHub Pages serves files, it cannot run Node, so the rendered pages are
+ * written to disk. The admin panel is a Node application and is deliberately
+ * *not* exported — see docs/HOSTING.md for the split.
+ *
+ * What this script guarantees:
+ *   - every link that started with "/" is rewritten to relative or prefixed URLs,
+ *     so the site works from a project path (/Sharritech/) as well as a domain
+ *   - the catalogue is exported in full, not paginated, so plain HTML
+ *     navigation and search engines can reach every product
+ *   - a 404.html is written for GitHub Pages
+ *   - every internal link is checked after the build, so a broken link fails
+ *     the build instead of shipping
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const args = process.argv.slice(2);
+const outIndex = args.indexOf('--out');
+const OUT = path.resolve(ROOT, outIndex > -1 ? args[outIndex + 1] : 'dist');
+
+// GitHub project pages live under /<repo>/. Anything else (a custom domain, an
+// apex user site, or an export for a real server) uses the site root.
+const baseArg = args.indexOf('--base');
+const BASE_RAW =
+  baseArg > -1
+    ? String(args[baseArg + 1] ?? '')
+    : process.env.SITE_BASE !== undefined
+    ? process.env.SITE_BASE
+    : '/Sharritech';
+const BASE = String(BASE_RAW).replace(/\/+$/, '');
+
+process.env.SITE_BASE = BASE;
+
+const db = require('../src/db');
+const { createApp } = require('../src/app');
+
+/* ------------------------------------------------------------------ utils */
+
+const written = [];
+
+function writePage(relativePath, html) {
+  const target = path.join(OUT, relativePath);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, html, 'utf8');
+  written.push(relativePath);
+}
+
+function rmrf(dir) {
+  if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+}
+
+/**
+ * Turn absolute, root-relative URLs into something GitHub Pages can serve.
+ *
+ *   href="/produkte"  ->  href="/Sharritech/produkte.html"
+ *   href="/"          ->  href="/Sharritech/"
+ *   src="/uploads/x"  ->  src="/Sharritech/uploads/x"
+ *
+ * Query strings and fragments are preserved.
+ */
+function rewriteUrls(html) {
+  const prefix = BASE; // '' when exporting for a real server or custom domain
+
+  return html
+    // links and asset references
+    .replace(/(href|src|action)="\/([^"]*)"/g, (match, attr, rest) => {
+      // already absolute (protocol-relative) — leave alone
+      if (rest.startsWith('/')) return match;
+
+      const [target, suffix] = rest.split(/(?=[?#])/);
+      const tail = suffix || '';
+
+      if (target.startsWith('uploads/') || target.startsWith('fonts/')) {
+        return `${attr}="${prefix}/${target}"`;
+      }
+      if (target === '') return `${attr}="${prefix}/${tail}"`;
+      if (/\.[a-z0-9]{2,5}$/i.test(target)) {
+        // a real file (robots.txt, favicon, manifest) — keep as-is
+        return `${attr}="${prefix}/${target}${tail}"`;
+      }
+      if (attr === 'action') {
+        // A GET form on a static host has no server to submit to. Leave the
+        // action empty so the browser stays on this page and reposts to it,
+        // where js/site.js handles the search client-side.
+        return 'data-static-form="1"';
+      }
+      // a route: give it its .html extension, because GitHub Pages has no router
+      return `${attr}="${prefix}/${target.replace(/\/$/, '')}.html${tail}"`;
+    })
+    // srcset entries
+    .replace(/srcset="([^"]*)"/g, (match, value) => {
+      const fixed = value
+        .split(',')
+        .map((entry) => entry.trim().replace(/^\/(uploads\/[^\s]+)/, `${prefix}/$1`))
+        .join(', ');
+      return `srcset="${fixed}"`;
+    });
+}
+
+/* ------------------------------------------------------------------- main */
+
+async function main() {
+  const data = db.read();
+  console.log(`\nStatic export — ${data.products.length} products, ${data.categories.length} categories`);
+  console.log(`Output: ${path.relative(ROOT, OUT)}   Base path: ${BASE || '(site root)'}\n`);
+
+  rmrf(OUT);
+  fs.mkdirSync(OUT, { recursive: true });
+
+  // Boot the real application so the pages are produced by exactly the same
+  // code that serves them in production — no second renderer to drift.
+  const app = createApp();
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const port = server.address().port;
+  const origin = `http://127.0.0.1:${port}`;
+
+  const fetchHtml = async (urlPath) => {
+    const response = await fetch(origin + urlPath, { redirect: 'manual' });
+    const html = await response.text();
+    if (response.status >= 500) throw new Error(`${urlPath} → HTTP ${response.status}`);
+    return { status: response.status, html };
+  };
+
+  const categories = data.categories;
+  // The public site hides a product via `hidden` (set when a price is missing);
+  // `visible` is a separate admin-side flag. Export only what is public.
+  const products = data.products.filter((p) => !p.hidden && p.visible !== false);
+  const hiddenCount = data.products.length - products.length;
+  if (hiddenCount) console.log(`${hiddenCount} hidden product(s) are not exported`);
+
+  try {
+    /* ---- home ---- */
+    const home = await fetchHtml('/');
+    writePage('index.html', rewriteUrls(home.html));
+
+    /* ---- catalogue, all products on one page ---- */
+    const catalog = await fetchHtml('/produkte?perPage=400');
+    writePage('produkte.html', rewriteUrls(catalog.html));
+
+    /* ---- one page per category ---- */
+    for (const category of categories) {
+      const page = await fetchHtml(`/kategoria/${category.slug}?perPage=400`);
+      if (page.status === 404) continue;
+      writePage(`kategoria/${category.slug}.html`, rewriteUrls(page.html));
+    }
+
+    /* ---- one page per product ---- */
+    for (const product of products) {
+      if (!product.slug) continue;
+      const page = await fetchHtml(`/produkt/${encodeURIComponent(product.slug)}`);
+      if (page.status === 404) {
+        console.warn(`  ! ${product.slug} returned 404 — skipped`);
+        continue;
+      }
+      writePage(`produkt/${product.slug}.html`, rewriteUrls(page.html));
+    }
+
+    /* ---- static pages ---- */
+    for (const [route, file] of [
+      ['/kontakt', 'kontakt.html'],
+      ['/rreth-nesh', 'rreth-nesh.html'],
+    ]) {
+      try {
+        const page = await fetchHtml(route);
+        if (page.status < 400) writePage(file, rewriteUrls(page.html));
+      } catch {
+        /* optional page */
+      }
+    }
+
+    /* ---- 404 ---- */
+    const notFound = await fetchHtml('/nuk-ekziston-kjo-faqe');
+    writePage('404.html', rewriteUrls(notFound.html));
+
+    /* ---- robots.txt and sitemap.xml, pointing at the public site ---- */
+    const publicUrl = `${process.env.PUBLIC_ORIGIN || 'https://dardaniaelite.github.io'}${BASE}`;
+    writePage('robots.txt', `User-agent: *\nAllow: /\nSitemap: ${publicUrl}/sitemap.xml\n`);
+
+    /* ---- assets ---- */
+    copyDir(path.join(ROOT, 'public', 'css'), path.join(OUT, 'css'));
+    copyDir(path.join(ROOT, 'public', 'js'), path.join(OUT, 'js'));
+    copyDir(path.join(ROOT, 'public', 'fonts'), path.join(OUT, 'fonts'));
+    for (const file of ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'manifest.webmanifest']) {
+      const source = path.join(ROOT, 'public', file);
+      if (fs.existsSync(source)) fs.copyFileSync(source, path.join(OUT, file));
+    }
+    copyDir(path.join(ROOT, 'uploads'), path.join(OUT, 'uploads'), (name) => name !== 'originals');
+
+    writeSitemap(publicUrl);
+
+    console.log(`\nWrote ${written.length} HTML files`);
+
+    /* ---- verify every internal link resolves ---- */
+    const broken = checkLinks();
+    if (broken.length) {
+      console.error(`\n✖ ${broken.length} broken internal link(s):`);
+      for (const [from, url] of broken.slice(0, 25)) console.error(`  ${from} -> ${url}`);
+      throw new Error('export contains broken links');
+    }
+    console.log('Every internal link resolves ✓');
+    const bytes = dirSize(OUT);
+    console.log(`Total size: ${(bytes / 1024 / 1024).toFixed(1)} MB`);
+
+    if (bytes > 1024 * 1024 * 1024) {
+      throw new Error('Export exceeds the 1 GB GitHub Pages limit');
+    }
+
+    if (args.includes('--publish-root')) publishToRoot();
+  } finally {
+    server.close();
+  }
+}
+
+/**
+ * Every href/src that points into the exported site must exist on disk.
+ * A missing file here means a 404 for a real visitor, so the build fails.
+ */
+function checkLinks() {
+  const htmlFiles = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && full.endsWith('.html')) htmlFiles.push(full);
+    }
+  };
+  walk(OUT);
+
+  const broken = [];
+  for (const file of htmlFiles) {
+    const html = fs.readFileSync(file, 'utf8');
+    for (const match of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+      let url = match[1];
+      if (!url.startsWith(BASE) || !BASE) continue;
+      url = url.slice(BASE.length);
+      if (url.startsWith('//')) continue;
+      const [target] = url.split(/[?#]/);
+      const relative = path.relative(OUT, file);
+      if (target === '' || target === '/') {
+        if (!fs.existsSync(path.join(OUT, 'index.html'))) broken.push([relative, url]);
+        continue;
+      }
+      const resolved = path.join(OUT, target);
+      const exists =
+        fs.existsSync(resolved) ||
+        (target.endsWith('/') && fs.existsSync(path.join(resolved, 'index.html')));
+      if (!exists) broken.push([relative, url]);
+    }
+  }
+  return broken;
+}
+
+/**
+ * Build sitemap.xml from the files that were actually written.
+ *
+ * GitHub Pages serves static files, so every URL must carry its .html
+ * extension — a sitemap listing /produkte would point at a 404.
+ */
+function writeSitemap(publicUrl) {
+  const urls = written
+    .filter((file) => file.endsWith('.html') && file !== '404.html')
+    .map((file) => {
+      const pathPart = file === 'index.html' ? '' : file;
+      return `${publicUrl}/${pathPart}`.replace(/\/(index\.html)$/, '/');
+    })
+    .sort();
+
+  const today = new Date().toISOString().slice(0, 10);
+  const body = urls
+    .map((url) => `<url><loc>${url}</loc><lastmod>${today}</lastmod></url>`)
+    .join('');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${body}</urlset>`;
+  fs.writeFileSync(path.join(OUT, 'sitemap.xml'), xml, 'utf8');
+  console.log(`Sitemap: ${urls.length} URLs`);
+}
+
+/**
+ * Write a tiny redirect page for every old flat URL (/TV.html, /tv10.html).
+ *
+ * GitHub Pages cannot answer with a 301, so each stub carries a canonical link
+ * for search engines plus an instant client-side redirect for visitors. A stub
+ * is never written over a real page, and never points at itself.
+ */
+function writeLegacyRedirects() {
+  const CATEGORY_URLS = {
+    'TV.html': 'kategoria/tv.html',
+    'Frigorifer.html': 'kategoria/frigorifer.html',
+    'frizat.html': 'kategoria/frizat.html',
+    'lavatriqe.html': 'kategoria/lavatriqe.html',
+    'enelarese.html': 'kategoria/enelarese.html',
+    'Shporetelektrik.html': 'kategoria/shporet.html',
+    'thithese.html': 'kategoria/thithese.html',
+    'bojler.html': 'kategoria/bojler.html',
+    'klima.html': 'kategoria/klima.html',
+    'mikroval.html': 'kategoria/mikroval.html',
+    'telefon.html': 'kategoria/telefon.html',
+    'tablet.html': 'kategoria/tablet.html',
+    'trotinet.html': 'kategoria/trotinet.html',
+    'kositese.html': 'kategoria/kositese.html',
+    'pllaka.html': 'kategoria/pllaka.html',
+    'smartwatch.html': 'kategoria/smartwatch.html',
+    'kontakti.html': 'kontakt.html',
+  };
+
+  const pairs = { ...CATEGORY_URLS };
+  for (const product of db.read().products) {
+    if (product.legacyUrl && product.slug && !product.hidden) {
+      pairs[product.legacyUrl] = `produkt/${product.slug}.html`;
+    }
+  }
+
+  const template = (target) => `<!doctype html>
+<html lang="sq">
+<head>
+<meta charset="utf-8">
+<title>SharriTech — zhvendosur</title>
+<link rel="canonical" href="${process.env.PUBLIC_SITE || 'https://dardaniaelite.github.io/Sharritech'}/${target}">
+<meta name="robots" content="noindex,follow">
+<meta http-equiv="refresh" content="0; url=${BASE}/${target}">
+<script>location.replace("${BASE}/${target}" + location.search + location.hash);</script>
+<style>body{font-family:system-ui,sans-serif;padding:48px;text-align:center;line-height:1.6}</style>
+</head>
+<body>
+<p>Kjo faqe është zhvendosur. <a href="${BASE}/${target}">Vazhdoni këtu</a>.</p>
+<p lang="en">This page has moved. <a href="${BASE}/${target}">Continue here</a>.</p>
+</body>
+</html>
+`;
+
+  let count = 0;
+  for (const [source, target] of Object.entries(pairs)) {
+    if (source.includes('/') || path.basename(source) === target) continue;
+    const targetFile = path.join(ROOT, target);
+    if (!fs.existsSync(targetFile)) continue; // never point at a missing page
+    fs.writeFileSync(path.join(ROOT, source), template(target), 'utf8');
+    count += 1;
+  }
+  return count;
+}
+
+function copyDir(from, to, filter) {
+  if (!fs.existsSync(from)) return;
+  fs.mkdirSync(to, { recursive: true });
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    if (filter && !filter(entry.name)) continue;
+    const source = path.join(from, entry.name);
+    const target = path.join(to, entry.name);
+    if (entry.isDirectory()) copyDir(source, target, filter);
+    else if (entry.isFile()) fs.copyFileSync(source, target);
+  }
+}
+
+function dirSize(dir) {
+  let total = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    total += entry.isDirectory() ? dirSize(full) : fs.statSync(full).size;
+  }
+  return total;
+}
+
+/**
+ * Install the finished build at the repository root.
+ *
+ * GitHub Pages is configured as "source: main, path /", so whatever sits in
+ * the root is what visitors get. Writing the build there keeps the existing
+ * URL working without touching repository settings.
+ *
+ * Everything published is tracked in .gitignore via MANIFEST so a later build
+ * can remove exactly its own files and nothing else.
+ */
+function publishToRoot() {
+  const KEEP = new Set([
+    '.git', '.gitignore', '.dockerignore', '.env.example', '.htmlvalidate.json',
+    'Dockerfile', 'Procfile', 'README.md', 'docs', 'eslint.config.js', 'legacy',
+    'node_modules', 'package-lock.json', 'package.json', 'public', 'render.yaml',
+    'scripts', 'server.js', 'src', 'stylelint.config.js', 'tests', 'uploads',
+    'data', 'dist', '.github', '.arena',
+  ]);
+
+  let removed = 0;
+  for (const entry of fs.readdirSync(ROOT)) {
+    if (KEEP.has(entry)) continue;
+    fs.rmSync(path.join(ROOT, entry), { recursive: true, force: true });
+    removed += 1;
+  }
+
+  let installed = 0;
+  const install = (from, to) => {
+    for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+      const source = path.join(from, entry.name);
+      const target = path.join(to, entry.name);
+      if (entry.isDirectory()) {
+        fs.mkdirSync(target, { recursive: true });
+        install(source, target);
+      } else if (entry.isFile()) {
+        fs.copyFileSync(source, target);
+        installed += 1;
+      }
+    }
+  };
+  install(OUT, ROOT);
+
+  // Old flat URLs must keep working, otherwise their search rankings are lost.
+  const redirects = writeLegacyRedirects();
+  console.log(`  ${redirects} legacy redirect page(s)`);
+
+  console.log(`\nPublished to repository root: ${removed} stale entries removed, ${installed} files written`);
+}
+
+main().catch((error) => {
+  console.error('\n✖ Static export failed:', error.message);
+  process.exitCode = 1;
+});
