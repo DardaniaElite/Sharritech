@@ -9,10 +9,10 @@
  *   DB_BACKEND=json    (default) single JSON document, atomic writes
  *   DB_BACKEND=sqlite  better-sqlite3, WAL, real transactions and indexes
  *
- * A read-through cache sits in front of the backend for the two things every
- * request needs (the settings object and the category list). It is invalidated
- * wholesale on every mutation, which is correct by construction and costs
- * nothing at this size.
+ * Reading is cheap to make correct and expensive to repeat: `read()` returns a
+ * defensive copy, so `requestScope` takes one copy per request instead of one
+ * per call, and a mutation drops it immediately so a write is always visible to
+ * the next read.
  */
 
 const logger = require('../logger');
@@ -34,26 +34,16 @@ function selectBackend() {
 
 const impl = selectBackend();
 
-/* ------------------------------------------------------------------ cache */
+/* ---------------------------------------------------------------- invalidate */
 
 /**
- * Tiny read-through cache.
+ * Drop the request snapshot.
  *
- * Deliberately not a general-purpose cache with TTLs: the data is
- * single-writer, so "clear everything on write" is both simpler and strictly
- * more correct than expiry-based invalidation.
+ * Called after every mutation. Deliberately not a TTL cache: the data is
+ * single-writer, so "clear on write" is simpler and strictly more correct than
+ * expiry-based invalidation.
  */
-const cache = new Map();
-
-function cached(key, produce) {
-  if (cache.has(key)) return cache.get(key);
-  const value = produce();
-  cache.set(key, value);
-  return value;
-}
-
 function invalidate() {
-  cache.clear();
   snapshot.holder = null;
 }
 
@@ -136,7 +126,6 @@ module.exports = {
   save: () => mutate(() => true),
   close: () => (impl.close ? impl.close() : undefined),
   isEmpty: () => (impl.isEmpty ? impl.isEmpty() : false),
-  cached,
   invalidate,
   requestScope,
   /** Escape hatch, only valid for the sqlite backend. */
