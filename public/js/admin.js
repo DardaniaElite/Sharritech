@@ -69,19 +69,54 @@
 
   /* ------------------------------------------------ generic form guard */
   var dirtyForms = [];
+
   document.querySelectorAll('form[method="post"]').forEach(function (form) {
     var dirty = false;
     form.addEventListener('input', function () { dirty = true; });
+
     form.addEventListener('submit', function () {
       dirty = false;
       form.setAttribute('data-submitting', 'true');
       var buttons = form.querySelectorAll('button[type="submit"]');
       buttons.forEach(function (button) {
         button.disabled = true;
-        button.style.opacity = '0.6';
+        button.classList.add('is-submitting');
       });
     });
-    dirtyForms.push({ form: form, isDirty: function () { return dirty; } });
+
+    dirtyForms.push({
+      form: form,
+      isDirty: function () { return dirty; },
+      reset: function () { dirty = false; }
+    });
+  });
+
+  /* "Leave site?" must only fire for an accidental navigation. Following a
+     link deliberately — Cancel, Back, a breadcrumb — is not data loss, and
+     warning there trains people to click through the dialog without reading
+     it, which is exactly what makes the warning useless on the one occasion
+     it matters. Clearing the edit is an explicit decision, so mark the form
+     clean before the link navigates. */
+  document.addEventListener('click', function (event) {
+    var link = event.target.closest('a[href]');
+    if (!link) return;
+    dirtyForms.forEach(function (entry) { entry.reset(); });
+  });
+
+  /* A bfcache restore brings back a page whose submit button was disabled on
+     the way out. Without this the form looks broken and cannot be sent again. */
+  window.addEventListener('pageshow', function (event) {
+    if (!event.persisted) return;
+    document.querySelectorAll('form[data-submitting]').forEach(function (form) {
+      form.removeAttribute('data-submitting');
+      Array.prototype.forEach.call(
+        form.querySelectorAll('button[type="submit"]'),
+        function (button) {
+          button.disabled = false;
+          button.classList.remove('is-submitting');
+        }
+      );
+    });
   });
 
   window.addEventListener('beforeunload', function (event) {

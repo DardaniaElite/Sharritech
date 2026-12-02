@@ -127,9 +127,9 @@ function trustSection(locale) {
   `;
 }
 
-function breadcrumb(items) {
+function breadcrumb(items, locale = 'sq') {
   return html`
-    <nav class="breadcrumb" aria-label="Breadcrumb">
+    <nav class="breadcrumb" aria-label="${t(locale, 'a11y.breadcrumb')}">
       ${items.map((item, index) => {
         const isLast = index === items.length - 1;
         return html`
@@ -143,7 +143,50 @@ function breadcrumb(items) {
   `;
 }
 
-function pagination({ page, pages, basePath, params = {} }) {
+/**
+ * Search field for the catalogue itself.
+ *
+ * The header search box is hidden below 720px, which left phones with no way to
+ * search unless they opened the menu. This sits directly above the products, is
+ * a plain GET form (so it works with JavaScript disabled and produces a
+ * shareable URL), and preserves the active category and sort order so searching
+ * inside "Frigoriferë" stays inside "Frigoriferë".
+ */
+function catalogSearch({ locale, q = '', params = {}, basePath }) {
+  /* `sort` defaults to "newest" and is therefore always present; it does not
+     narrow the results, so it must not by itself make the catalogue look
+     filtered. Otherwise the reset control appeared on every visit. */
+  const DEFAULT_SORT = 'newest';
+  const preserved = Object.entries(params).filter(
+    ([key, value]) => {
+      if (key === 'q' || key === 'page') return false;
+      if (value === undefined || value === null || value === '') return false;
+      if (key === 'sort' && value === DEFAULT_SORT) return false;
+      return true;
+    }
+  );
+  const hasFilters = Boolean(q) || preserved.length > 0;
+
+  return html`
+    <form class="catalog-search" action="${basePath}" method="get" role="search"
+          aria-label="${t(locale, 'a11y.search')}">
+      <span class="icon" aria-hidden="true">${raw(icon('search', { size: 18 }))}</span>
+      <label class="sr-only" for="catalog-q">${t(locale, 'nav.search')}</label>
+      <input id="catalog-q" type="search" name="q" value="${q}"
+             placeholder="${t(locale, 'nav.search')}" autocomplete="off">
+      ${preserved.map(
+        ([key, value]) => html`<input type="hidden" name="${key}" value="${value}">`
+      )}
+      <button class="btn btn-sm" type="submit">${t(locale, 'a11y.search')}</button>
+      ${hasFilters
+        ? html`<a class="clear" href="${basePath}" aria-label="${t(locale, 'a11y.clearSearch')}"
+                   title="${t(locale, 'a11y.clearSearch')}">✕</a>`
+        : ''}
+    </form>
+  `;
+}
+
+function pagination({ page, pages, basePath, params = {}, locale = 'sq' }) {
   if (pages <= 1) return '';
   const link = (target) => `${basePath}${qs({ ...params, page: target === 1 ? undefined : target })}`;
   const numbers = [];
@@ -166,13 +209,13 @@ function pagination({ page, pages, basePath, params = {} }) {
   }
 
   return html`
-    <nav class="pagination" aria-label="Pagination">
+    <nav class="pagination" aria-label="${t(locale, 'pagination.label')}">
       ${page > 1
-        ? html`<a href="${link(page - 1)}" rel="prev" aria-label="${t('sq', 'pagination.prev')}">${raw(icon('arrowLeft', { size: 15 }))}</a>`
+        ? html`<a href="${link(page - 1)}" rel="prev" aria-label="${t(locale, 'pagination.prev')}">${raw(icon('arrowLeft', { size: 15 }))}</a>`
         : html`<span class="disabled" aria-hidden="true">${raw(icon('arrowLeft', { size: 15 }))}</span>`}
       ${pieces}
       ${page < pages
-        ? html`<a href="${link(page + 1)}" rel="next" aria-label="${t('sq', 'pagination.next')}">${raw(icon('arrowRight', { size: 15 }))}</a>`
+        ? html`<a href="${link(page + 1)}" rel="next" aria-label="${t(locale, 'pagination.next')}">${raw(icon('arrowRight', { size: 15 }))}</a>`
         : html`<span class="disabled" aria-hidden="true">${raw(icon('arrowRight', { size: 15 }))}</span>`}
     </nav>
   `;
@@ -214,11 +257,11 @@ function toolbar({ locale, total, sort, sortOptions, chips = [], basePath, param
   `;
 }
 
-function pageHead({ title, subtitle, crumbs }) {
+function pageHead({ title, subtitle, crumbs, locale = 'sq' }) {
   return html`
     <section class="page-head">
       <div class="container">
-        ${crumbs ? breadcrumb(crumbs) : ''}
+        ${crumbs ? breadcrumb(crumbs, locale) : ''}
         <h1>${title}</h1>
         ${subtitle ? html`<p class="sub">${subtitle}</p>` : ''}
       </div>
@@ -235,6 +278,7 @@ module.exports = {
   categoryGrid,
   trustSection,
   breadcrumb,
+  catalogSearch,
   pagination,
   toolbar,
   pageHead,

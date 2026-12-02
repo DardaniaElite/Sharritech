@@ -15,7 +15,10 @@ const security = require('../security');
 const csrf = require('../csrf');
 const uploads = require('../uploads');
 const views = require('../views/admin');
+const { validate, schemas } = require('../validation');
+const ratelimit = require('../ratelimit');
 const { audit } = require('../logger');
+
 
 const router = express.Router();
 const upload = uploads.makeUploader();
@@ -52,9 +55,20 @@ function setFlash(res, type, message) {
   });
 }
 
+/**
+ * Secret used to sign flash cookies.
+ *
+ * This previously called `csrf.issue()`, which returns a *timestamp token*
+ * ("<clock>.<signature>"), not a secret: the value changed on every call and was
+ * not random. It now derives a stable, random key per process from the
+ * configured form secret, which lives on disk (or in FORM_SECRET) and therefore
+ * survives a restart. A flash message is cosmetic — the worst a forged one can
+ * do is display text — so a per-process key is proportionate here, but it must
+ * at least be unpredictable.
+ */
 let SECRET = null;
 function req_secret() {
-  if (!SECRET) SECRET = csrf.issue();
+  if (!SECRET) SECRET = security.hashToken(`flash:${csrf.secretHex()}`);
   return SECRET;
 }
 
@@ -168,9 +182,17 @@ router.get('/login', (req, res) => {
   }));
 });
 
-router.post('/login', async (req, res, next) => {
+router.post('/login', ratelimit.loginLimiter(), async (req, res, next) => {
   try {
-    const { username = '', password = '' } = req.body;
+    const shape = validate(schemas.login, req.body);
+    if (!shape.ok) {
+      return sendView(res, views.loginPage({
+        csrf: csrf.issue(),
+        error: shape.message,
+        username: '',
+      }), 400);
+    }
+    const { username, password } = shape.data;
 
     if (!csrf.verify(req.body._csrf)) {
       return sendView(res, views.loginPage({ csrf: csrf.issue(), error: 'Formulari ka skaduar. Provoni përsëri.' }), 403);
@@ -228,7 +250,14 @@ router.post('/logout', async (req, res) => {
 router.get('/', (req, res) => {
   const recent = store.listProducts({ perPage: 5, sort: 'newest' }).items;
   const messages = db.read().messages.slice(0, 5);
-  renderAdmin(req, res, views.dashboard, { recent, messages, missing: store.missingSetup() });
+  renderAdmin(req, res, views.dashboard, {
+    recent,
+    messages,
+    missing: store.missingSetup(),
+    /* Catalogue defects the owner can fix: duplicate barcodes and products
+       without a photo. Reported, never auto-corrected. */
+    quality: store.dataQualityReport(),
+  });
 });
 
 /* -------------------------------------------------------------- products */
@@ -302,17 +331,35 @@ router.get('/produktet/i-re', (req, res) => {
 router.post('/produktet/i-re', upload.array('images', config.uploads.maxFiles), async (req, res, next) => {
   try {
     if (!assertCsrf(req, res)) return;
+
+    // Validate BEFORE writing any file to disk: a rejected form must not leave
+    // orphaned photos behind.
+    const parsed = validate(schemas.product, req.body);
+    if (!parsed.ok) {
+      return renderAdmin(req, res, views.productForm, {
+        product: { ...req.body, images: [], specs: [], stock: 'in' },
+        categories: store.listCategories(),
+        isNew: true,
+        fieldErrors: parsed.errors,
+        flash: { type: 'error', message: parsed.message },
+      }, 400);
+    }
+
     const saved = [];
     for (const file of req.files || []) {
       saved.push(await uploads.persist(file.buffer));
     }
-    const result = await store.createProduct({ ...req.body, images: saved }, req.user.username);
+    const result = await store.createProduct(
+      { ...parsed.data, images: saved },
+      req.user.username
+    );
     if (!result.ok) {
       saved.forEach((path) => uploads.remove(path));
       return renderAdmin(req, res, views.productForm, {
         product: { ...req.body, images: [], specs: [], stock: 'in' },
         categories: store.listCategories(),
         isNew: true,
+        fieldErrors: parsed.errors,
         flash: { type: 'error', message: result.error },
       }, 400);
     }
@@ -340,14 +387,25 @@ router.post('/produktet/:id', upload.array('images', config.uploads.maxFiles), a
     const existing = store.getProduct(req.params.id);
     if (!existing) return res.redirect(303, '/admin/produktet');
 
+    const parsed = validate(schemas.product, req.body);
+    if (!parsed.ok) {
+      return renderAdmin(req, res, views.productForm, {
+        product: { ...existing, ...req.body, images: existing.images },
+        categories: store.listCategories(),
+        isNew: false,
+        fieldErrors: parsed.errors,
+        flash: { type: 'error', message: parsed.message },
+      }, 400);
+    }
+
     const saved = [];
     for (const file of req.files || []) saved.push(await uploads.persist(file.buffer));
 
-    const payload = { ...req.body };
-    delete payload.SEB;
-    payload.images = [...existing.images, ...saved];
-    payload.featured = Boolean(req.body.featured);
-    payload.hidden = Boolean(req.body.hidden);
+    // Validation only covers what the form posts; existing photos are kept.
+    const payload = {
+      ...parsed.data,
+      images: [...existing.images, ...saved],
+    };
 
     const result = await store.updateProduct(existing.id, payload, req.user.username);
     if (!result.ok) {
@@ -404,13 +462,23 @@ router.get('/kategorite', (req, res) => {
 });
 
 router.post('/kategorite', async (req, res) => {
-  const result = await store.createCategory(req.body, req.user.username);
+  const parsed = validate(schemas.category, req.body);
+  if (!parsed.ok) {
+    setFlash(res, 'error', parsed.message);
+    return res.redirect(303, '/admin/kategorite');
+  }
+  const result = await store.createCategory(parsed.data, req.user.username);
   setFlash(res, result.ok ? 'ok' : 'error', result.ok ? 'Kategoria u shtua.' : result.error);
   res.redirect(303, '/admin/kategorite');
 });
 
 router.post('/kategorite/:id', async (req, res) => {
-  const result = await store.updateCategory(req.params.id, req.body, req.user.username);
+  const parsed = validate(schemas.category, req.body);
+  if (!parsed.ok) {
+    setFlash(res, 'error', parsed.message);
+    return res.redirect(303, '/admin/kategorite');
+  }
+  const result = await store.updateCategory(req.params.id, parsed.data, req.user.username);
   setFlash(res, result.ok ? 'ok' : 'error', result.ok ? 'Kategoria u ruajt.' : result.error);
   res.redirect(303, '/admin/kategorite');
 });
@@ -458,7 +526,12 @@ router.get('/cilesimet', (req, res) => {
 });
 
 router.post('/cilesimet', async (req, res) => {
-  const result = await store.updateSettings(req.body, req.user.username);
+  const parsed = validate(schemas.settings, req.body);
+  if (!parsed.ok) {
+    setFlash(res, 'error', parsed.message);
+    return res.redirect(303, '/admin/cilesimet');
+  }
+  const result = await store.updateSettings(parsed.data, req.user.username);
   setFlash(res, result.ok ? 'ok' : 'error', result.ok ? 'Cilësimet u ruajtën.' : result.error);
   res.redirect(303, '/admin/cilesimet');
 });

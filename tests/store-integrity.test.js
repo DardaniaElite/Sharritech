@@ -1,8 +1,13 @@
 'use strict';
 
 /**
- * Concurrency, durability and data-shape tests for the JSON store.
- * These cover the "does it corrupt my data?" class of bugs.
+ * Concurrency, durability and data-shape tests for the storage layer.
+ *
+ * These cover the "does it corrupt my data?" class of bugs. The behavioural
+ * assertions run against whichever backend is selected; the three tests that
+ * inspect the JSON file on disk are meaningful only for the JSON backend, so
+ * they are skipped under `DB_BACKEND=sqlite` (SQLite has its own guarantees and
+ * its own durability test in tests/sqlite.test.js).
  */
 
 const { test, describe } = require('node:test');
@@ -17,6 +22,9 @@ process.env.DATA_DIR = dir;
 const db = require('../src/db');
 const store = require('../src/store');
 
+const JSON_BACKEND = db.backendName === 'json';
+const jsonOnly = { skip: JSON_BACKEND ? false : 'JSON-document specific' };
+
 describe('store durability', () => {
   test('concurrent writes are serialised and all land', async () => {
     await store.createCategory({ name: 'Concurrency' }, 'test');
@@ -28,19 +36,29 @@ describe('store durability', () => {
     const results = await Promise.all(writes);
     assert.ok(results.every((r) => r.ok));
 
-    const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'store.json'), 'utf8'));
-    assert.equal(onDisk.products.length, 25, 'every concurrent write persisted');
-    const names = new Set(onDisk.products.map((p) => p.name));
+    // Read back through the data layer: the persisted view, not a cache.
+    const persisted = db.read().products.filter((p) => /^Paralel /.test(p.name));
+    assert.equal(persisted.length, 25, 'every concurrent write persisted');
+    const names = new Set(persisted.map((p) => p.name));
     assert.equal(names.size, 25, 'no product overwrote another');
+
+    if (JSON_BACKEND) {
+      const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'store.json'), 'utf8'));
+      assert.equal(
+        onDisk.products.filter((p) => /^Paralel /.test(p.name)).length,
+        25,
+        'the document on disk matches what the API reports'
+      );
+    }
   });
 
-  test('the written file is valid JSON at every step', async () => {
+  test('the written file is valid JSON at every step', jsonOnly, async () => {
     const raw = fs.readFileSync(path.join(dir, 'store.json'), 'utf8');
     assert.doesNotThrow(() => JSON.parse(raw));
     assert.match(raw, /"version"/);
   });
 
-  test('a corrupted store falls back to the backup copy', async () => {
+  test('a corrupted store falls back to the backup copy', jsonOnly, async () => {
     const storeFile = path.join(dir, 'store.json');
     const backupFile = path.join(dir, 'store.json.bak');
     assert.ok(fs.existsSync(backupFile), 'backup exists after writes');

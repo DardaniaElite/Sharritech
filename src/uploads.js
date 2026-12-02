@@ -18,6 +18,7 @@ const crypto = require('crypto');
 const multer = require('multer');
 const config = require('./config');
 const image = require('./image');
+const logger = require('./logger');
 
 const SIGNATURES = [
   { ext: '.jpg', mime: 'image/jpeg', test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
@@ -81,33 +82,81 @@ function makeUploader() {
  * ourselves — never the client's original file.
  */
 async function persist(buffer) {
-  if (!sniff(buffer)) {
+  const signature = sniff(buffer);
+  if (!signature) {
     throw Object.assign(new Error('Skedari nuk është foto e vlefshme.'), { status: 400 });
   }
+
+  /* Reject absurd pixel counts before sharp allocates anything.
+   *
+   * A few kilobytes of PNG header can declare 30000x30000 pixels; decoding it
+   * needs gigabytes of memory. sharp's own limitInputPixels also catches this,
+   * but it throws a bare Error that surfaced as a 500. Checking here means the
+   * admin gets a 400 that explains the problem, and the heap is never touched.
+   * Images whose dimensions cannot be read are still passed to sharp, which
+   * fails cleanly on genuinely broken files. */
+  const size = dimensions(buffer, signature);
+  if (size && size.width * size.height > config.uploads.maxPixels) {
+    throw Object.assign(
+      new Error(
+        `Foto është shumë e madhe (${size.width}×${size.height}). Kufiri është ${Math.round(
+          Math.sqrt(config.uploads.maxPixels)
+        )}×${Math.round(Math.sqrt(config.uploads.maxPixels))} piksel.`
+      ),
+      { status: 400 }
+    );
+  }
+
   ensureUploadDir();
   const base = `${Date.now().toString(36)}-${crypto.randomBytes(5).toString('hex')}`;
-  const result = await image.optimizeBuffer(buffer, base);
-  return result.path;
+  try {
+    const result = await image.optimizeBuffer(buffer, base);
+    return result.path;
+  } catch (err) {
+    /* Anything the decoder refuses is a bad upload, not a server fault: the
+       file arrived from the client and failed our format requirements. */
+    if (err && err.status) throw err;
+    logger.warn({ message: err.message }, 'image re-encode rejected an upload');
+    throw Object.assign(
+      new Error('Fotoja nuk mund të përpunohej. Provoni një foto tjetër (JPG ose PNG).'),
+      { status: 400 }
+    );
+  }
 }
 
 function remove(publicPath) {
   const match = /^\/uploads\/([a-z0-9._-]+)$/i.exec(String(publicPath || ''));
   if (!match) return false;
+
   const target = path.join(config.uploadDir, path.basename(match[1]));
   // Guard: never leave the uploads directory.
   if (!target.startsWith(config.uploadDir + path.sep)) return false;
+
+  // Derive the thumbnail from the *filename*, not from the absolute path:
+  // replacing an extension on the full path is what silently missed the
+  // thumbnail and left it orphaned on disk for ever.
+  const name = path.basename(target);
+  const thumbName = name.replace(/(\.[a-z0-9]+)$/i, '-t$1');
+  const thumb = path.join(config.uploadDir, thumbName);
+
   try {
     let removed = false;
     if (fs.existsSync(target)) {
       fs.unlinkSync(target);
       removed = true;
     }
-    const thumb = path.join(config.uploadDir, target.replace(/(\.[a-z0-9]+)$/i, '-t$1'));
-    if (thumb.startsWith(config.uploadDir + path.sep) && fs.existsSync(thumb)) fs.unlinkSync(thumb);
+    if (
+      thumb !== target &&
+      thumb.startsWith(config.uploadDir + path.sep) &&
+      fs.existsSync(thumb)
+    ) {
+      fs.unlinkSync(thumb);
+      removed = true;
+    }
     if (removed) image.invalidateListing();
     return removed;
   } catch (err) {
-    console.error('[uploads] remove failed:', err.message);
+    logger.error({ message: err.message, file: name }, 'upload removal failed');
   }
   return false;
 }

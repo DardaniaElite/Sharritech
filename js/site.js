@@ -3,17 +3,35 @@
 (function () {
   'use strict';
 
-  /* ------------------------------------------------------ mobile drawer */
+  /* ------------------------------------------------------ mobile drawer
+     The panel is marked role="dialog" aria-modal="true", which tells assistive
+     technology that everything behind it is inert. That promise has to be kept:
+     Tab must cycle inside the panel, and the rest of the page must not be
+     reachable while it is open. */
   var drawer = document.getElementById('drawer');
   var openBtn = document.querySelector('[data-open-drawer]');
+  var FOCUSABLE = 'a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
+  function drawerFocusables() {
+    if (!drawer) return [];
+    return Array.prototype.filter.call(
+      drawer.querySelectorAll(FOCUSABLE),
+      function (el) {
+        return !el.hasAttribute('hidden') && el.getClientRects().length > 0;
+      }
+    );
+  }
 
   function openDrawer() {
     if (!drawer) return;
     drawer.hidden = false;
     drawer.setAttribute('data-open', 'true');
     document.body.style.overflow = 'hidden';
-    if (openBtn) openBtn.setAttribute('aria-expanded', 'true');
-    var first = drawer.querySelector('a, button');
+    if (openBtn) {
+      openBtn.setAttribute('aria-expanded', 'true');
+      openBtn.setAttribute('tabindex', '-1');
+    }
+    var first = drawer.querySelector(FOCUSABLE);
     if (first) first.focus();
   }
 
@@ -24,6 +42,7 @@
     document.body.style.overflow = '';
     if (openBtn) {
       openBtn.setAttribute('aria-expanded', 'false');
+      openBtn.removeAttribute('tabindex');
       openBtn.focus();
     }
   }
@@ -34,7 +53,32 @@
       if (event.target.closest('[data-close-drawer]')) closeDrawer();
     });
     document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape' && drawer.getAttribute('data-open') === 'true') closeDrawer();
+      var isOpen = drawer.getAttribute('data-open') === 'true';
+      if (!isOpen) return;
+
+      if (event.key === 'Escape') {
+        closeDrawer();
+        return;
+      }
+
+      if (event.key !== 'Tab') return;
+
+      // Cycle focus within the open panel instead of letting it escape to the
+      // page behind the modal.
+      var items = drawerFocusables();
+      if (!items.length) return;
+
+      var first = items[0];
+      var last = items[items.length - 1];
+      var active = document.activeElement;
+
+      if (event.shiftKey && (active === first || !drawer.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !drawer.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
     });
   }
 

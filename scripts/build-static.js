@@ -47,6 +47,13 @@ const MEDIA_ROOT = 'media';
 
 process.env.SITE_BASE = BASE;
 
+/* Absolute URLs (canonical, og:url, JSON-LD) are rendered by the app from the
+   request it received. In an export that request is always to localhost, so the
+   app is told PUBLIC_URL before it loads config and the markup carries the real
+   site address instead of 127.0.0.1. */
+process.env.PUBLIC_URL = process.env.PUBLIC_URL ||
+  `${process.env.PUBLIC_ORIGIN || 'https://dardaniaelite.github.io'}${BASE}`;
+
 const db = require('../src/db');
 const { createApp } = require('../src/app');
 

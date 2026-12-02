@@ -14,10 +14,11 @@ Online store for electronics and home appliances, with an Albanian admin panel.
 | **Languages** | Albanian (default), English, German — switchable per URL (`?lang=en`) |
 | **Admin panel** | `/admin` — products, photos, categories, messages, settings, password |
 | **Products** | 235 imported from the old site, with prices, warranties, barcodes and specs |
-| **Backend** | Node.js + Express, JSON data store, zero native DB dependencies |
+| **Backend** | Node.js + Express. JSON document store by default, optional SQLite (`DB_BACKEND=sqlite`) |
 | **Photos** | Drag-and-drop upload → auto-rotated, cropped to a square white canvas with the product centred, converted to WebP + thumbnails |
-| **Security** | Hashed passwords, session rotation, CSRF, brute-force lockout, CSP, upload re-encoding |
-| **Tests** | 61 automated tests (storefront, admin CRUD, orders, security) + 4 audit scripts |
+| **Security** | bcrypt, session rotation, CSRF, lockout + rate limits, CSP, upload re-encoding, zod validation |
+| **Ops** | Request IDs, rotating structured logs, gzip, central error handling, Docker |
+| **Tests** | 181 automated tests, run against both storage backends + 4 audit scripts |
 
 ---
 
@@ -65,14 +66,19 @@ server.js              HTTP entry point (boots the store, seeds admin, listens)
 src/
   app.js               Express app factory (middleware, routes, error handling)
   config.js            All configuration, driven by environment variables
-  db.js                JSON store: atomic writes, backups, serialised mutations
-  store.js             Domain logic: products, categories, users, sessions, settings
+  db/                  Storage facade + json-backend, sqlite-backend, shapes
+  store.js             Domain layer entry point; re-exports the ./store package
+  store/               users (auth + sessions), products, catalog, settings, quality
   security.js          Hashing, tokens, brute-force limiter, CSP headers, input cleaning
-  csrf.js              Stateless CSRF for public forms + rate limiting
+  validation.js        zod schemas for every form (products, categories, settings, contact)
+  errors.js            AppError, asyncHandler, central error middleware
+  ratelimit.js         Per-IP budgets for browsing, login, forms and search
+  csrf.js              Stateless CSRF for public forms
   uploads.js           Multer setup, magic-byte sniffing, safe persistence
-  image.js             sharp pipeline: resize, WebP, thumbnails
+  image.js             sharp pipeline: re-encode, WebP, thumbnails
+  imagemodel.js        Product framing: square canvas, centred, contact shadow
   i18n.js              SQ / EN / DE dictionaries
-  logger.js            Request logging + audit trail
+  logger.js            pino: request ids, rotating files, redaction
   routes/
     public.js          Storefront routes, sitemap, legacy redirects
     admin.js           Admin routes (all POSTs CSRF + session protected)
@@ -84,7 +90,7 @@ public/
 data/store.json        The catalogue + users (git-ignored, back this up)
 uploads/               Product photos (git-ignored, back this up)
 legacy/                The original site, repaired and archived
-scripts/               Migration, optimisation, audit and backup tools
+scripts/               Migration, optimisation, audit, repair and backup tools
 tests/                 Automated test suite
 ```
 
@@ -101,16 +107,23 @@ tests/                 Automated test suite
 | `npm run optimize` | Re-generate WebP images + thumbnails |
 | `npm run admin:reset` | Reset the admin password, print a new one |
 | `npm run backup` | Copy `store.json` + `uploads/` into `backups/` |
-| `npm test` | Run all 57 tests |
+| `npm test` | Run the suite (181 tests, JSON backend) |
+| `npm run test:sqlite` | Run the same suite on SQLite |
+| `npm run test:coverage` | Suite plus a per-file coverage table |
 | `npm run test:audit` | Crawl every page, check links/images/headings |
 | `npm run test:html` | Validate rendered HTML |
+| `npm run test:all` | Lint + both backends + audit + HTML validation |
 | `npm run lint` | ESLint + Stylelint |
+| `npm run db:sqlite` | Import `data/store.json` into SQLite |
+| `npm run clean:uploads` | Report (or `--apply` delete) photos no product uses |
 
 Other audit tools:
 
 ```bash
 node scripts/check-catalogue.js    # data integrity: prices, images, categories
 node scripts/check-responsive.js   # 320→1920px layout analysis
+node scripts/repair-brand-names.js # report misspelled brands; --apply to fix
+node scripts/clean-uploads.js      # report orphaned photos; --apply to delete
 ```
 
 ---
@@ -123,7 +136,7 @@ node scripts/check-responsive.js   # 320→1920px layout analysis
 | **Produktet** | Search/filter, add, edit, delete, hide, feature, change price, stock |
 | **Produktet → Fotot** | Upload several photos by drag-and-drop, choose the cover, delete |
 | **Kategoritë** | Add, rename (SQ/EN/DE), reorder, delete (products are kept) |
-| **Mesazhet** | Read contact-form messages, mark read/unread, delete |
+| **Porositë** | Read incoming orders/messages, see which language each arrived in, filter by language, reply by email or phone, mark read, delete |
 | **Cilësimet** | Phone, WhatsApp, email, address, hours, social links, about text |
 | **Llogaria** | Change password, log out of all devices |
 
@@ -144,9 +157,26 @@ UPLOAD_DIR=/var/data/uploads         # PERSISTENT volume for photos
 ADMIN_PASSWORD=...                   # only read when the first admin is created
 COOKIE_SECURE=true                   # requires HTTPS
 TRUST_PROXY=true                     # behind Nginx/Render/Railway
+DB_BACKEND=json                      # or sqlite
+LOG_DIR=logs                         # empty = stdout only (for containers)
 ```
 
+Every variable is documented in [`.env.example`](.env.example) — 33 of them, all
+optional apart from `NODE_ENV`, `ADMIN_PASSWORD` and `PUBLIC_URL`.
+
+**Docker**
+
+```bash
+cp .env.example .env      # set ADMIN_PASSWORD + PUBLIC_URL
+docker compose up -d --build
+```
+
+The compose file mounts a named volume at `/data` so the catalogue, photos and
+logs survive rebuilds. The image runs as non-root with `tini` as PID 1, so
+`docker stop` is a clean shutdown.
+
 Deployment walkthrough: **[docs/DEPLOY.md](docs/DEPLOY.md)**
+How it fits together and why: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**
 Full audit — what was found, fixed and verified: **[docs/AUDIT-REPORT.md](docs/AUDIT-REPORT.md)**
 
 ---
@@ -174,7 +204,7 @@ After the first `npm start` the console prints a one-time admin password. Then:
    placeholder value (phone, WhatsApp, address, socials). Fill in the real shop details
    and save; the banner disappears once nothing is left.
 3. Review the 235 imported products and fix any price or photo that is wrong.
-4. Send a test message through the contact form and confirm it appears in **Mesazhet**.
+4. Send a test message through the contact form and confirm it appears in **Porositë**.
 
 The dashboard shows the same banner until step 2 is done, so placeholder contact details
 cannot be published by accident.
@@ -187,11 +217,16 @@ cannot be published by accident.
   that cannot be made in code alone.
 * **Single admin account by design.** The data model supports editor accounts
   (`role: 'editor'`), but the UI for inviting staff is not built.
-* **JSON storage.** Fine for thousands of products and a few writes per day.
-  For many simultaneous editors or tens of thousands of products, migrate to
-  Postgres — the data shape maps 1:1 onto tables.
+* **JSON storage is the default.** Fine for thousands of products and a few
+  writes per day. Switch with `DB_BACKEND=sqlite` when you need real
+  transactions, indexes, or more than one process. See
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#storage-why-two-backends).
 * **Placeholder business details** (phone, address, hours) must be replaced in
   *Admin → Cilësimet* before going live.
+* **Single process.** Sessions and rate-limit counters are in memory, so running
+  two instances needs Redis and a shared session store.
+* **Contact form does not send email.** Messages land in the admin panel; adding
+  SMTP is small but needs real credentials.
 * **Browser-level visual QA** was not possible in the build environment (no
   browser available). Layout was verified by static CSS analysis across the
   320/375/430/768/1024/1440/1920 px breakpoints; see `docs/AUDIT-REPORT.md`.

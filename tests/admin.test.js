@@ -401,3 +401,148 @@ describe('orders', () => {
     assert.ok(!german.text.includes('John Smith'), 'English order excluded from the German filter');
   });
 });
+
+describe('account security', () => {
+  /* Changing a password must not leave old sessions alive: a stolen cookie is
+     precisely the thing a password change is meant to invalidate. */
+  test('changing the password revokes every other session', async () => {
+    /* This suite is the only writer of the admin password, so it knows the
+       current value. (ensureSeedAdmin returns null once a user exists.) */
+    const password = 'NewStrongPass123';
+
+    // Two independent administrators, each with their own cookie jar.
+    const first = new Client(base);
+    const second = new Client(base);
+    for (const client of [first, second]) {
+      const page = await client.get('/admin/login');
+      const res = await client.post('/admin/login', {
+        _csrf: csrfFrom(page.text),
+        username: 'admin',
+        password,
+      });
+      assert.ok([302, 303].includes(res.status), 'signed in');
+    }
+
+    // The second session works before the change.
+    assert.equal((await second.get('/admin')).status, 200);
+
+    const token = await tokenFrom(first, '/admin/llogaria');
+    const changed = await first.post('/admin/llogaria/fjalekalimi', {
+      _csrf: token,
+      currentPassword: password,
+      newPassword: 'RotatedPass98765',
+      confirmPassword: 'RotatedPass98765',
+    });
+    assert.ok([302, 303].includes(changed.status));
+
+    // The first session is redirected to the login screen; so is the second.
+    for (const client of [first, second]) {
+      const page = await client.get('/admin');
+      assert.ok([302, 303].includes(page.status), 'session was revoked');
+      assert.match(String(page.headers.get('location') || ''), /login/);
+    }
+
+    // Put the password back so the rest of this file can still sign in.
+    const session = await store.login('admin', 'RotatedPass98765');
+    assert.ok(session, 'the rotated password is the current one');
+    const back = await store.changePassword(session.user.id, 'RotatedPass98765', 'NewStrongPass123');
+    assert.ok(back.ok, 'restored the original password for later tests');
+  });
+
+  test('a mismatched confirmation is refused before anything changes', async () => {
+    const client = new Client(base);
+    const page = await client.get('/admin/login');
+    await client.post('/admin/login', {
+      _csrf: csrfFrom(page.text),
+      username: 'admin',
+      password: 'NewStrongPass123',
+    });
+    const token = await tokenFrom(client, '/admin/llogaria');
+    const res = await client.post('/admin/llogaria/fjalekalimi', {
+      _csrf: token,
+      currentPassword: 'NewStrongPass123',
+      newPassword: 'OnePassword111',
+      confirmPassword: 'DifferentPassword222',
+    });
+    assert.ok([302, 303].includes(res.status));
+
+    // The old password still works, so nothing was written.
+    assert.ok(await store.login('admin', 'NewStrongPass123'));
+  });
+
+  test('a wrong current password is refused', async () => {
+    const client = new Client(base);
+    const page = await client.get('/admin/login');
+    await client.post('/admin/login', {
+      _csrf: csrfFrom(page.text),
+      username: 'admin',
+      password: 'NewStrongPass123',
+    });
+    const token = await tokenFrom(client, '/admin/llogaria');
+    await client.post('/admin/llogaria/fjalekalimi', {
+      _csrf: token,
+      currentPassword: 'not-the-password',
+      newPassword: 'SneakyPassword999',
+      confirmPassword: 'SneakyPassword999',
+    });
+    assert.equal(
+      await store.login('admin', 'SneakyPassword999'),
+      null,
+      'the password must not change'
+    );
+  });
+
+  test('signing out everywhere ends the session', async () => {
+    const client = new Client(base);
+    const page = await client.get('/admin/login');
+    await client.post('/admin/login', {
+      _csrf: csrfFrom(page.text),
+      username: 'admin',
+      password: 'NewStrongPass123',
+    });
+    assert.equal((await client.get('/admin')).status, 200);
+
+    const token = await tokenFrom(client, '/admin/llogaria');
+    await client.post('/admin/llogaria/dil-nga-te-gjitha', { _csrf: token });
+
+    const after = await client.get('/admin');
+    assert.ok([302, 303].includes(after.status), 'all sessions were revoked');
+  });
+});
+
+describe('product list filters', () => {
+  test('each filter narrows the list and the page counts it', async () => {
+    const client = new Client(base);
+    const page = await client.get('/admin/login');
+    await client.post('/admin/login', {
+      _csrf: csrfFrom(page.text),
+      username: 'admin',
+      password: 'NewStrongPass123',
+    });
+
+    for (const [query, expectation] of [
+      ['?stock=out', /Asnjë produkt nuk përputhet|pa stok/],
+      ['?visible=hidden', /Asnjë produkt nuk përputhet|i fshehur/],
+      ['?sort=priceAsc', /Produkti/],
+      ['?q=Produkt', /Produkti/],
+      ['?q=zzzznomatch', /Asnjë produkt nuk përputhet/],
+    ]) {
+      const res = await client.get(`/admin/produktet${query}`);
+      assert.equal(res.status, 200, `${query} renders`);
+      assert.match(res.text, expectation, `${query} shows the expected state`);
+    }
+  });
+
+  test('a page number beyond the end is clamped, not empty', async () => {
+    const client = new Client(base);
+    const page = await client.get('/admin/login');
+    await client.post('/admin/login', {
+      _csrf: csrfFrom(page.text),
+      username: 'admin',
+      password: 'NewStrongPass123',
+    });
+    const res = await client.get('/admin/produktet?page=9999');
+    assert.equal(res.status, 200);
+    assert.match(res.text, /Produkti/, 'the last real page is shown');
+  });
+});

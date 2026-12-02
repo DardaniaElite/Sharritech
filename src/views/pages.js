@@ -7,6 +7,7 @@
 const { html, raw, formatPrice, qs, telHref, waHref, isDialable } = require('./helpers');
 const { icon } = require('./icons');
 const { t } = require('../i18n');
+const { thumbFor } = require('../image');
 const c = require('./components');
 
 const SORT_LABELS = (locale) => [
@@ -149,6 +150,7 @@ function catalog({ locale, categories, list, activeCategory, q, sort, basePath, 
 
   return html`
     ${c.pageHead({
+      locale,
       title: heading,
       subtitle: q
         ? `${t(locale, 'common.results')}: “${q}”`
@@ -160,6 +162,7 @@ function catalog({ locale, categories, list, activeCategory, q, sort, basePath, 
     <section class="section pt-0">
       <div class="container">
         <h2 class="sr-only">${t(locale, 'home.hero.cta')}</h2>
+        ${c.catalogSearch({ locale, q, params, basePath })}
         ${c.toolbar({
           locale,
           total: list.total,
@@ -182,6 +185,7 @@ function catalog({ locale, categories, list, activeCategory, q, sort, basePath, 
           pages: list.pages,
           basePath,
           params,
+          locale,
         })}
       </div>
     </section>
@@ -225,7 +229,8 @@ function productDetail({ locale, settings, product, related, categories }) {
         <div class="gallery" data-gallery>
           <div class="gallery-main" data-gallery-main>
             ${product.images.length
-              ? html`<img src="${product.images[0]}" alt="${name}" width="700" height="700" data-gallery-image>`
+              ? html`<img src="${product.images[0]}" alt="${name}" width="700" height="700"
+                          fetchpriority="high" decoding="async" data-gallery-image>`
               : html`<span class="placeholder">${raw(icon('image', { size: 64, stroke: 1.1 }))}</span>`}
           </div>
           ${product.images.length > 1
@@ -235,8 +240,9 @@ function productDetail({ locale, settings, product, related, categories }) {
                   (src, index) => html`
                     <button type="button" class="thumb" data-thumb="${src}"
                             aria-current="${index === 0 ? 'true' : 'false'}"
-                            aria-label="${name} ${index + 1}">
-                      <img src="${src}" alt="" loading="lazy">
+                            aria-label="${name} — ${t(locale, 'common.image')} ${index + 1}">
+                      <img src="${thumbFor(src)}" alt="" width="96" height="96"
+                           loading="lazy" decoding="async">
                     </button>
                   `
                 )}
@@ -324,10 +330,16 @@ function productDetail({ locale, settings, product, related, categories }) {
 
 /* --------------------------------------------------------------- contact */
 
-function contact({ locale, settings, sent, error }) {
+function contact({ locale, settings, sent, error, values = {} }) {
+  /* Re-render what the visitor typed when their message is rejected. Wiping the
+     form on a validation error means retyping a paragraph because one character
+     was wrong, which is how people give up and phone instead. Textarea content
+     is escaped by the template like any other value. */
+  const kept = (field) => String(values[field] || '');
   const suffix = c.langSuffix(locale);
   return html`
     ${c.pageHead({
+      locale,
       title: t(locale, 'contact.title'),
       subtitle: t(locale, 'contact.sub'),
       crumbs: [{ label: t(locale, 'nav.home'), href: `/${suffix}` }, { label: t(locale, 'nav.contact') }],
@@ -347,26 +359,31 @@ function contact({ locale, settings, sent, error }) {
                 <div class="field-row">
                   <div class="field">
                     <label for="c-name">${t(locale, 'contact.name')} *</label>
-                    <input class="input" id="c-name" name="name" type="text" required maxlength="80" autocomplete="name">
+                    <input class="input" id="c-name" name="name" type="text" required maxlength="80"
+                       autocomplete="name" value="${kept('name')}">
                   </div>
                   <div class="field">
                     <label for="c-email">${t(locale, 'contact.email')}</label>
-                    <input class="input" id="c-email" name="email" type="email" maxlength="120" autocomplete="email">
+                    <input class="input" id="c-email" name="email" type="email" maxlength="120"
+                       autocomplete="email" value="${kept('email')}">
                   </div>
                 </div>
                 <div class="field-row">
                   <div class="field">
                     <label for="c-phone">${t(locale, 'contact.phone')}</label>
-                    <input class="input" id="c-phone" name="phone" type="tel" maxlength="40" autocomplete="tel">
+                    <input class="input" id="c-phone" name="phone" type="tel" maxlength="40"
+                       autocomplete="tel" value="${kept('phone')}">
                   </div>
                   <div class="field">
                     <label for="c-subject">${t(locale, 'contact.subject')}</label>
-                    <input class="input" id="c-subject" name="subject" type="text" maxlength="120">
+                    <input class="input" id="c-subject" name="subject" type="text" maxlength="120"
+                       value="${kept('subject')}">
                   </div>
                 </div>
                 <div class="field">
                   <label for="c-message">${t(locale, 'contact.message')} *</label>
-                  <textarea class="textarea" id="c-message" name="message" required maxlength="2000" rows="6"></textarea>
+                  <textarea class="textarea" id="c-message" name="message" required maxlength="2000"
+                            rows="6">${kept('message')}</textarea>
                 </div>
                 <button class="btn" type="submit">${t(locale, 'contact.send')} ${raw(icon('arrowRight', { size: 17 }))}</button>
               </form>
@@ -428,6 +445,7 @@ function about({ locale, settings, stats }) {
 
   return html`
     ${c.pageHead({
+      locale,
       title: t(locale, 'about.title'),
       crumbs: [{ label: t(locale, 'nav.home'), href: `/${suffix}` }, { label: t(locale, 'nav.about') }],
     })}

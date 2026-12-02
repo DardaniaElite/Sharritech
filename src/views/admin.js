@@ -159,7 +159,7 @@ function loginPage({ csrf, error, notice, username = '', locked = false }) {
 
 /* ------------------------------------------------------------- dashboard */
 
-function dashboard({ user, stats, recent, messages, missing = [] }) {
+function dashboard({ user, stats, recent, messages, missing = [], quality = null }) {
   return adminLayout({
     title: 'Përmbledhje',
     active: 'dashboard',
@@ -175,6 +175,56 @@ function dashboard({ user, stats, recent, messages, missing = [] }) {
               ${missing.map((field) => html`<span class="chip">${field.label}</span>`)}
             </div>
             <a class="btn btn-sm" href="/admin/cilesimet">Plotëso</a>
+          </div>
+        `
+        : ''}
+
+      ${quality && quality.duplicateBarcodes.length
+        ? html`
+          <div class="card-box quality-box">
+            <div class="card-box-head">
+              <h2>${raw(icon('alert', { size: 18 }))} Barkode të përsëritura</h2>
+              <span class="tag tag-warn">${quality.duplicateBarcodes.length}</span>
+            </div>
+            <div class="card-box-body">
+              <p class="muted small">
+                Këto produkte ndajnë të njëjtin barkod. Shpesh do të thotë që i njëjti
+                produkt është regjistruar dy herë, ndonjëherë me çmim tjetër.
+                Kontrolloni dhe fshini ose ndryshoni njërin.
+              </p>
+              <ul class="quality-list">
+                ${quality.duplicateBarcodes.map(
+                  (group) => html`
+                    <li>
+                      <span class="mono barcode">${group.barcode}</span>
+                      <div class="quality-pair">
+                        ${group.products.map(
+                          (item) => html`
+                            <a href="/admin/produktet/${item.id}">
+                              ${item.name}
+                              <span class="muted">· ${formatPrice(item.price) || 'pa çmim'}</span>
+                            </a>
+                          `
+                        )}
+                      </div>
+                    </li>
+                  `
+                )}
+              </ul>
+            </div>
+          </div>
+        `
+        : ''}
+
+      ${quality && quality.missingImages
+        ? html`
+          <div class="alert alert-warn alert-spread">
+            <div>
+              <strong>${quality.missingImages} produkte pa foto.</strong>
+              Në katalog ato shfaqen me një kuti boshe. Shtoni një foto për t'i
+              bërë të plotë.
+            </div>
+            <a class="btn btn-sm" href="/admin/produktet">Shiko</a>
           </div>
         `
         : ''}
@@ -399,8 +449,20 @@ function productsList({ user, stats, products, categories, filters, flash, page,
   });
 }
 
-function productForm({ user, stats, product, categories, flash, isNew }) {
+function productForm({ user, stats, product, categories, flash, isNew, fieldErrors = {} }) {
   const csrf = user.__csrf;
+
+  /**
+   * Renders the error under a field and marks the input as invalid.
+   * `aria-invalid` + `aria-describedby` is what makes the message reach a screen
+   * reader, not just a sighted user.
+   */
+  const err = (name) =>
+    fieldErrors[name]
+      ? html`<p class="field-error" id="err-${name}">${fieldErrors[name]}</p>`
+      : '';
+  const invalid = (name) =>
+    fieldErrors[name] ? raw('aria-invalid="true" aria-describedby="err-' + name + '"') : raw('');
   const action = isNew ? '/admin/produktet/i-re' : `/admin/produktet/${product.id}`;
   const images = product.images || [];
   const specsText = (product.specs || []).map((s) => `${s.label}: ${s.value}`).join('\n');
@@ -425,7 +487,8 @@ function productForm({ user, stats, product, categories, flash, isNew }) {
             <div class="card-box-body">
               <div class="field">
                 <label for="name">Emri (shqip) *</label>
-                <input class="input" type="text" id="name" name="name" value="${product.name || ''}" required maxlength="140">
+                <input class="input" type="text" id="name" name="name" value="${product.name || ''}" required maxlength="140" ${invalid('name')}>
+                ${err('name')}
               </div>
               <div class="field-row">
                 <div class="field">
@@ -461,12 +524,14 @@ function productForm({ user, stats, product, categories, flash, isNew }) {
               <div class="field-row">
                 <div class="field">
                   <label for="price">Çmimi (€)</label>
-                  <input class="input" id="price" name="price" inputmode="decimal" value="${product.price ?? ''}" placeholder="399.00">
+                  <input class="input" id="price" name="price" inputmode="decimal" value="${product.price ?? ''}" placeholder="399.00" ${invalid('price')}>
+                  ${err('price')}
                   <span class="hint">Lëreni bosh për «çmim me kërkesë».</span>
                 </div>
                 <div class="field">
                   <label for="oldPrice">Çmimi i vjetër (€)</label>
-                  <input class="input" id="oldPrice" name="oldPrice" inputmode="decimal" value="${product.oldPrice ?? ''}" placeholder="459.00">
+                  <input class="input" id="oldPrice" name="oldPrice" inputmode="decimal" value="${product.oldPrice ?? ''}" placeholder="459.00" ${invalid('oldPrice')}>
+                  ${err('oldPrice')}
                   <span class="hint">Nëse plotësohet, shfaqet zbritja.</span>
                 </div>
               </div>

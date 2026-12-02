@@ -7,11 +7,14 @@
 
 const path = require('path');
 const express = require('express');
+const compression = require('compression');
 const config = require('./config');
 const security = require('./security');
 const logger = require('./logger');
 const store = require('./store');
 const db = require('./db');
+const errors = require('./errors');
+const ratelimit = require('./ratelimit');
 
 function parseCookies(header) {
   const out = {};
@@ -74,20 +77,37 @@ function createApp() {
   if (config.security.trustProxy) app.set('trust proxy', 1);
 
   app.use(security.securityHeaders());
+  // Request ids + structured logging first, so every later line can be traced.
   app.use(logger.requestLogger());
+  // Compress text responses. Images are already compressed; `compression`
+  // skips them by content type, so this is safe to apply globally.
+  app.use(
+    compression({
+      level: 6,
+      // Never compress tiny responses: the header overhead outweighs the gain.
+      threshold: 1024,
+    })
+  );
+  /* One document snapshot per request: a page reads the store dozens of times
+     and each read is otherwise a full deep copy. Dropped when the response
+     closes, so nothing leaks between requests. */
+  app.use(db.requestScope());
   app.use(cookieParser());
   app.use(express.urlencoded({ extended: false, limit: '64kb' }));
   app.use(express.json({ limit: '64kb' }));
+
+  // Coarse per-IP budget for everything that is not a static asset.
+  app.use(ratelimit.generalLimiter());
 
   // Static assets with sane caching: content-hashed-ish names get long cache,
   // CSS/JS get a short one so deploys are picked up quickly.
   app.use(
     '/css',
-    express.static(path.join(config.root, 'public', 'css'), { maxAge: '1h', fallthrough: false })
+    express.static(path.join(config.root, 'public', 'css'), { maxAge: '7d', fallthrough: false })
   );
   app.use(
     '/js',
-    express.static(path.join(config.root, 'public', 'js'), { maxAge: '1h', fallthrough: false })
+    express.static(path.join(config.root, 'public', 'js'), { maxAge: '7d', fallthrough: false })
   );
   // Never expose uploads/originals (raw pre-optimisation files) over HTTP.
   app.use('/uploads/originals', (req, res) => res.status(404).type('text').send('Not found'));
@@ -192,12 +212,12 @@ function createApp() {
     app.get(`/${from}`, (req, res) => res.redirect(301, to));
   }
 
-  // 404
+  // 404 for anything the router did not match. Rendered here (not in the error
+  // middleware) because a 404 is an expected outcome, not a failure.
   app.use((req, res) => {
     const pages = require('./views/pages');
     const { layout } = require('./views/layout');
     const { normalizeLocale, DEFAULT_LOCALE } = require('./i18n');
-    // Same rule as the storefront: Albanian unless the visitor chose otherwise.
     const locale = normalizeLocale(
       req.query.lang || req.cookies?.st_lang || DEFAULT_LOCALE
     );
@@ -210,41 +230,16 @@ function createApp() {
         categories: store.listCategories(),
         body: pages.notFound({ locale, categories: store.listCategories() }).toString(),
         noIndex: true,
-        // Do not use req.originalUrl here: the language switcher builds its
-        // links from `path`, and linking back to a URL that does not exist
-        // would keep the visitor on the error page.
+        // Not req.originalUrl: the language switcher builds links from `path`,
+        // and linking back to a URL that does not exist would trap the visitor.
         path: '/',
       }).toString()
     );
   });
 
-  // Error handler — never leak stack traces to the client.
-  app.use((err, req, res, next) => {
-    const status = err.status || (err.code === 'LIMIT_FILE_SIZE' ? 413 : 500);
-    logger.error('unhandled', { path: req.path, message: err.message, status });
-
-    const wantsHtml = !req.path.startsWith('/api') && req.accepts('html');
-    if (!wantsHtml) {
-      return res.status(status).json({ error: status === 413 ? 'Skedar shumë i madh.' : 'Gabim i brendshëm.' });
-    }
-    const message =
-      status === 413
-        ? 'Skedari është shumë i madh (max 8 MB për foto).'
-        : status === 400
-        ? err.message
-        : 'Diçka shkoi keq. Provoni përsëri.';
-
-    if (req.user) {
-      const views = require('./views/admin');
-      const user = { ...store.publicUser(req.user), __csrf: req.session?.csrf || '' };
-      return res.status(status).type('html').send(
-        views
-          .errorPage({ user, stats: store.dashboardStats(), title: 'Gabim', message })
-          .toString()
-      );
-    }
-    return res.status(status).type('text').send(message);
-  });
+  // Final error middleware: one place decides status codes and what a visitor
+  // is allowed to see. Stack traces never leave the server.
+  app.use(errors.errorHandler());
 
   return app;
 }

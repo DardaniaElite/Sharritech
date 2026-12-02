@@ -18,6 +18,13 @@ const path = require('path');
 const fs = require('fs');
 
 process.env.DATA_DIR = process.env.DATA_DIR || 'data';
+// The auditor is a crawler: it fetches over a thousand URLs in a few seconds,
+// which is exactly what the per-IP rate limiter exists to stop. It is a local,
+// first-party process, so it turns the limiter off rather than fighting it.
+process.env.RATE_LIMIT = 'false';
+// …and it prints its own report, so keep the request log out of stdout.
+process.env.LOG_LEVEL = 'error';
+process.env.LOG_DIR = '';
 
 const { createApp } = require('../src/app');
 const db = require('../src/db');
@@ -143,9 +150,16 @@ async function main() {
       }
     }
 
-    // scripts/styles must be local
-    for (const src of extract(html, /<(?:script|img|link)[^>]+(?:src|href)="(https?:\/\/[^"]+)"/g)) {
-      external.add(src);
+    /* Scripts, photos and stylesheets must be local. A self-referencing
+       absolute URL is not "external" — canonical and og:url are rendered as
+       absolute addresses on purpose, and they are the page's own address. */
+    for (const src of extract(html, /<(?:script|img|source)[^>]+\ssrc="(https?:\/\/[^"]+)"/g)) {
+      if (!src.startsWith(BASE)) external.add(src);
+    }
+    for (const tag of html.match(/<link\b[^>]*>/g) || []) {
+      if (!/rel="stylesheet"/.test(tag)) continue;
+      const href = tag.match(/\shref="(https?:\/\/[^"]+)"/);
+      if (href && !href[1].startsWith(BASE)) external.add(href[1]);
     }
     if (/src="http:\/\//.test(html)) add('error', `${url}: insecure http:// resource (mixed content)`);
   }

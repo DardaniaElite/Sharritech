@@ -100,6 +100,35 @@ function qs(params) {
   return str ? `?${str}` : '';
 }
 
+/**
+ * Re-point a path at another language, keeping everything else about it.
+ *
+ * Language is a property of the *page*, not of the URL: switching language must
+ * not throw away a visitor's search term, sort order or page number. The old
+ * code appended `?lang=xx` blindly, which produced `/produkte?lang=en&lang=de`
+ * on a localised URL — Express parses that to `['en','de']`, `normalizeLocale`
+ * rejects an array, and the visitor silently landed back in Albanian. Existing
+ * `lang` keys are therefore replaced rather than appended, and the rest of the
+ * query is carried over.
+ *
+ * @param {string} path Request path, with or without a query string.
+ * @param {string} locale Target locale (`sq`, `en` or `de`).
+ * @returns {string} Path with a single `lang` parameter, or none for Albanian
+ *   (the default locale has no query marker, which keeps its URLs canonical).
+ */
+function localeHref(path, locale) {
+  const raw = String(path || '/');
+  const cut = raw.indexOf('?');
+  const pathname = cut === -1 ? raw : raw.slice(0, cut);
+  const search = new URLSearchParams(cut === -1 ? '' : raw.slice(cut + 1));
+
+  search.delete('lang');
+  if (locale !== 'sq') search.set('lang', locale);
+
+  const str = search.toString();
+  return str ? `${pathname}?${str}` : pathname;
+}
+
 function truncate(text, max = 140) {
   const str = String(text || '').trim();
   if (str.length <= max) return str;
@@ -161,6 +190,7 @@ module.exports = {
   formatDate,
   formatDateTime,
   qs,
+  localeHref,
   truncate,
   initials,
   telHref,

@@ -512,6 +512,57 @@ p { text-wrap: pretty; }
 }
 .catalog-count strong { color: var(--ink-900); font-variant-numeric: tabular-nums; }
 
+/* A form that is mid-submit: the button cannot be pressed twice, and it looks
+   disabled rather than merely inert. Class-based so no inline style is written. */
+.btn.is-submitting { opacity: 0.6; cursor: progress; }
+
+/* --------------------------------------------------- admin data quality */
+.quality-box { border-color: var(--warn-100); }
+.quality-box .card-box-head { background: var(--warn-100); border-radius: var(--r-lg) var(--r-lg) 0 0; }
+.quality-box .card-box-head h2 { display: flex; align-items: center; gap: 8px; color: #92400e; }
+.quality-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
+.quality-list li {
+  display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap;
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+.quality-list .barcode { font-size: 0.82rem; color: var(--ink-600); flex-shrink: 0; }
+.quality-pair { display: grid; gap: 4px; flex: 1; min-width: 220px; }
+.quality-pair a { font-size: 0.88rem; font-weight: 600; color: var(--ink-800); }
+.quality-pair a:hover { color: var(--brand-600); }
+
+/* --------------------------------------------------------- catalog search
+   A search field inside the catalogue, not only in the header. The header box
+   is hidden on phones, and filtering 235 products should not require opening a
+   menu first. Works without JS: it is a plain GET form to the same page. */
+.catalog-search {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 18px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-full); box-shadow: var(--shadow-xs);
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.catalog-search:focus-within {
+  border-color: var(--brand-300); box-shadow: var(--ring);
+}
+.catalog-search .icon {
+  display: grid; place-items: center; padding-left: 10px; color: var(--ink-400);
+}
+.catalog-search input[type='search'] {
+  flex: 1; min-width: 0; border: 0; background: transparent;
+  padding: 10px 4px; font-size: 0.94rem; color: var(--text);
+}
+.catalog-search input[type='search']:focus { outline: none; }
+.catalog-search input[type='search']::-webkit-search-cancel-button { cursor: pointer; }
+.catalog-search .btn { flex-shrink: 0; }
+.catalog-search .clear {
+  flex-shrink: 0; padding: 0 12px; min-height: 38px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--r-full); color: var(--ink-500); font-weight: 600;
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.catalog-search .clear:hover { color: var(--err-500); background: var(--err-100); }
+
 /* ----------------------------------------------------------- pagination */
 .pagination { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 40px 0 8px; flex-wrap: wrap; }
 .pagination a, .pagination span {
@@ -597,7 +648,22 @@ p { text-wrap: pretty; }
 /* --------------------------------------------------------------- forms */
 .field { display: grid; gap: 6px; margin-bottom: 16px; }
 .field > label, .label { font-size: 0.85rem; font-weight: 650; color: var(--ink-700); }
-.field .hint { font-size: 0.78rem; color: var(--text-muted); }
+.field /* Field-level validation message, tied to the input via aria-describedby. */
+.field-error {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--err-500);
+  line-height: 1.4;
+}
+.input[aria-invalid='true'],
+.select[aria-invalid='true'],
+.textarea[aria-invalid='true'] {
+  border-color: var(--err-500);
+  box-shadow: 0 0 0 3px rgba(217, 45, 32, 0.1);
+}
+
+.hint { font-size: 0.78rem; color: var(--text-muted); }
 .input, .textarea, .select {
   width: 100%; padding: 10px 13px;
   border: 1px solid var(--line-strong); border-radius: var(--r-sm);
@@ -673,6 +739,10 @@ p { text-wrap: pretty; }
 }
 
 @media (max-width: 720px) {
+  /* The header search box collapses, but search must stay reachable: the
+     catalogue carries its own search field (see .catalog-search), and the
+     drawer repeats it. Hiding it here alone left phones with no search at all
+     except inside a closed menu. */
   .search-box { display: none; }
   .brand-tag { display: none; }
   .product-grid { grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 12px; }
@@ -792,7 +862,19 @@ p { text-wrap: pretty; }
 .card-box-head .actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 .card-box-body { padding: 18px; }
 
-.table-wrap { overflow-x: auto; }
+/* A wide table on a narrow screen scrolls sideways. Without a visible cue the
+   last columns simply look absent, so the fade on the right edge says "there is
+   more" until the reader scrolls to the end. */
+.table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  background:
+    linear-gradient(to right, var(--surface) 30%, rgba(255, 255, 255, 0)) left / 40px 100% no-repeat,
+    linear-gradient(to left, var(--surface) 30%, rgba(255, 255, 255, 0)) right / 40px 100% no-repeat,
+    radial-gradient(farthest-side at 0 50%, rgba(11, 17, 32, 0.12), transparent) left / 14px 100% no-repeat,
+    radial-gradient(farthest-side at 100% 50%, rgba(11, 17, 32, 0.12), transparent) right / 14px 100% no-repeat;
+  background-attachment: local, local, scroll, scroll;
+}
 table.data { width: 100%; border-collapse: collapse; font-size: 0.87rem; }
 table.data th {
   text-align: left; font-size: 0.73rem; text-transform: uppercase; letter-spacing: 0.07em;
@@ -882,6 +964,21 @@ table.data .row-actions { display: flex; gap: 6px; justify-content: flex-end; }
   font-size: 0.85rem; font-weight: 550; margin-bottom: 18px;
 }
 
+@media (max-width: 720px) {
+  /* On a phone the catalogue table keeps its thumbnail and name but drops the
+     columns that only repeat what the row already says, so the actions stay
+     reachable without a long sideways scroll. */
+  table.data { font-size: 0.82rem; }
+  table.data th, table.data td { padding: 9px 8px; }
+  table.data .sub { display: none; }
+  table.data .row-actions { gap: 2px; }
+  .quality-list li { flex-direction: column; gap: 6px; }
+  .pagination { padding: 26px 0 4px; }
+  .pagination a, .pagination span { min-width: 34px; height: 34px; font-size: 0.82rem; }
+  .catalog-search { margin-bottom: 14px; }
+  .catalog-search .btn { padding: 8px 12px; }
+}
+
 @media (max-width: 960px) {
   .admin-shell { grid-template-columns: 1fr; }
   .admin-side {
@@ -952,4 +1049,54 @@ table.data .row-actions { display: flex; gap: 6px; justify-content: flex-end; }
   .site-header, .site-footer, .admin-side, .admin-top .actions, .btn { display: none !important; }
   body { background: #fff; }
   .admin-shell { grid-template-columns: 1fr; }
+}
+
+
+/* ------------------------------------------------------- SharriTech identity refresh */
+.brand { gap: 11px; }
+.brand-mark-svg {
+  width: 42px; height: 42px; flex: 0 0 42px; overflow: visible;
+  filter: drop-shadow(0 5px 12px rgba(53, 102, 232, .2));
+}
+.brand-mark-bg {
+  fill: #0b1120; stroke: rgba(255,255,255,.12); stroke-width: 1;
+  transition: fill 260ms var(--ease), stroke 260ms var(--ease);
+}
+.brand-mark-ridge {
+  stroke-dasharray: 74; stroke-dashoffset: 0;
+  transform-origin: center; transition: stroke-width 260ms var(--ease);
+}
+.brand-mark-spark {
+  stroke-dasharray: 24; stroke-dashoffset: 0;
+  animation: sharri-spark 3.8s ease-in-out infinite;
+}
+.brand-mark-orbit { transform-origin: 24px 24px; animation: sharri-orbit 9s linear infinite; }
+.brand:hover .brand-mark-svg { filter: drop-shadow(0 7px 18px rgba(53, 102, 232, .38)); }
+.brand:hover .brand-mark-bg { fill: #111f3d; stroke: rgba(139,197,255,.45); }
+.brand:hover .brand-mark-ridge { stroke-width: 3.8; animation: sharri-draw 850ms var(--ease) both; }
+.brand-name { letter-spacing: -.045em; }
+.brand-name em { color: #4388f5; }
+.brand-tag { letter-spacing: .105em; font-size: .62rem; }
+.site-header { transition: box-shadow 240ms ease, background 240ms ease; }
+.site-header:has(.brand:hover) { box-shadow: 0 8px 28px rgba(11,17,32,.07); }
+.hero { background-size: 100% 100%; }
+.hero::after {
+  content: ''; position: absolute; z-index: -1; width: 420px; height: 420px;
+  right: -120px; top: -170px; border: 1px solid rgba(143,180,255,.16);
+  border-radius: 50%; box-shadow: 0 0 0 38px rgba(143,180,255,.035), 0 0 0 78px rgba(143,180,255,.025);
+  animation: sharri-orbit 34s linear infinite;
+}
+.hero-card { transition: transform 260ms var(--ease), background 260ms var(--ease), border-color 260ms var(--ease); }
+.hero-card:hover { transform: translateY(-4px); background: rgba(255,255,255,.085); border-color: rgba(143,180,255,.32); }
+@keyframes sharri-draw { from { stroke-dashoffset: 74; } to { stroke-dashoffset: 0; } }
+@keyframes sharri-spark { 0%, 72%, 100% { opacity: .82; transform: translateY(0); } 80% { opacity: 1; transform: translateY(-1.5px); } 88% { opacity: .92; transform: translateY(0); } }
+@keyframes sharri-orbit { to { transform: rotate(360deg); } }
+@media (max-width: 720px) {
+  .brand-mark-svg { width: 39px; height: 39px; flex-basis: 39px; }
+  .brand-tag { max-width: 165px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-mark-spark, .brand-mark-orbit, .hero::after { animation: none !important; }
+  .brand:hover .brand-mark-ridge { animation: none !important; }
+  .hero-card, .site-header, .brand-mark-bg { transition: none !important; }
 }

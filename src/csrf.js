@@ -88,4 +88,18 @@ setInterval(() => {
   for (const [key, bucket] of buckets) if (bucket.reset < now) buckets.delete(key);
 }, 5 * 60 * 1000).unref();
 
-module.exports = { issue, verify, rateLimit };
+/**
+ * The raw server secret, hex encoded.
+ *
+ * Callers that need to sign something of their own (flash cookies, one-time
+ * links) should derive a key from this with a distinct prefix rather than
+ * inventing a secret, so every signature in the app shares one root of trust
+ * that is persisted on disk and survives a restart.
+ *
+ * @returns {string} A stable, unpredictable secret.
+ */
+function secretHex() {
+  return secret();
+}
+
+module.exports = { issue, verify, rateLimit, secretHex };
