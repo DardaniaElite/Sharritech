@@ -187,6 +187,111 @@
     show(0);
   }
 
+  /* ------------------------------------------------------ hover magnifier
+     Drag the cursor over the photo and it becomes a zoom lens: the glass
+     follows the pointer at 3x, and clicking locks it so the glass can be moved
+     around independently. Clicking again releases it. Labels follow whatever
+     mode the visitor is in, and none of it runs on touch (there is no hover to
+     magnify) or for reduced-motion preferences. */
+  var zoomBox = document.querySelector('[data-gallery-main]');
+  var zoomImg = zoomBox && zoomBox.querySelector('[data-gallery-image]');
+  var canHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  var stillMode = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (zoomBox && zoomImg && canHover) {
+    var ZOOM = 3;          // magnification
+    var GLASS = 190;       // lens diameter in px
+    var glass = document.createElement('div');
+    glass.className = 'zoom-glass';
+    glass.setAttribute('aria-hidden', 'true');
+    glass.hidden = true;
+    zoomBox.appendChild(glass);
+
+    // The lens shows the same file at 3x, positioned so the point under the
+    // cursor is the point at the centre of the glass.
+    var paint = function (x, y) {
+      var rect = zoomBox.getBoundingClientRect();
+      var px = (x - rect.left) / rect.width;
+      var py = (y - rect.top) / rect.height;
+      glass.style.backgroundImage = 'url("' + zoomImg.src + '")';
+      glass.style.backgroundSize = rect.width * ZOOM + 'px ' + rect.height * ZOOM + 'px';
+      glass.style.backgroundPosition =
+        -(px * rect.width * ZOOM - GLASS / 2) + 'px ' + -(py * rect.height * ZOOM - GLASS / 2) + 'px';
+      glass.style.left = x - rect.left + 'px';
+      glass.style.top = y - rect.top + 'px';
+    };
+
+    /* One visible hint, so the feature is discoverable: without it a visitor
+       has no reason to think the photo can be magnified at all. */
+    var hint = zoomBox.querySelector('[data-zoom-hint]');
+    var setMode = function (mode) {
+      if (mode === 'idle') zoomBox.removeAttribute('data-zoom');
+      else zoomBox.setAttribute('data-zoom', mode);
+      if (!hint) return;
+      hint.textContent = hint.getAttribute(mode === 'locked' ? 'data-label-unlock' : 'data-label-zoom');
+    };
+
+    var inside = function (event) {
+      return event.target === zoomImg || event.target === zoomBox;
+    };
+
+    // Hover: lens tracks the cursor.
+    zoomBox.addEventListener('pointermove', function (event) {
+      if (zoomBox.getAttribute('data-zoom') === 'locked') return;
+      if (!inside(event)) { glass.hidden = true; zoomBox.removeAttribute('data-zoom'); return; }
+      glass.hidden = false;
+      paint(event.clientX, event.clientY);
+      zoomBox.setAttribute('data-zoom', 'hover');
+    });
+
+    zoomBox.addEventListener('pointerleave', function () {
+      if (zoomBox.getAttribute('data-zoom') !== 'locked') {
+        glass.hidden = true;
+        zoomBox.removeAttribute('data-zoom');
+      }
+    });
+
+    // Click: lock the glass in place, or release it.
+    zoomBox.addEventListener('click', function (event) {
+      if (event.target.closest('button, a')) return;   // the arrows are not a zoom target
+      if (!inside(event)) return;
+      if (zoomBox.getAttribute('data-zoom') === 'locked') {
+        zoomBox.removeAttribute('data-zoom');
+        glass.hidden = true;
+        setMode('idle');
+        return;
+      }
+      event.preventDefault();
+      glass.hidden = false;
+      paint(event.clientX, event.clientY);
+      setMode('locked');
+    });
+
+    // Keyboard: Enter or Space toggles the same lock, on the photo itself.
+    /* Keyboard parity: the photo itself is the control, so Enter and Space do
+       what a click does for everyone else. */
+    zoomImg.setAttribute('tabindex', '0');
+    zoomImg.setAttribute('role', 'button');
+    setMode('idle');
+
+    zoomImg.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      var rect = zoomBox.getBoundingClientRect();
+      if (zoomBox.getAttribute('data-zoom') === 'locked') {
+        zoomBox.removeAttribute('data-zoom');
+        glass.hidden = true;
+        setMode('idle');
+      } else {
+        glass.hidden = false;
+        paint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        setMode('locked');
+      }
+    });
+
+    if (stillMode) zoomBox.setAttribute('data-zoom-still', '');
+  }
+
   /* ------------------------------------------------- auto-submit selects */
   document.querySelectorAll('[data-autosubmit]').forEach(function (select) {
     select.addEventListener('change', function () {

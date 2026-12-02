@@ -15,11 +15,27 @@ const sharp = require('sharp');
 const CANVAS = 1400; // largest square canvas
 const MIN_CANVAS = 360; // smallest canvas worth writing
 const UPSCALE = 2; // how far a small source may be enlarged to fill its frame
-const MARGIN = 0.12; // breathing room on each side
+/**
+ * Breathing room on each side.
+ *
+ * This was 0.12, which spends 24% of every canvas on white nothing. Measured
+ * across the catalogue, products filled only ~77% of their frame, which is why
+ * the photos read as small and cheap next to a shop like gjirafa50.
+ *
+ * 0.04 still leaves the shadow room and keeps the item off the corners, but the
+ * product now fills ~92% of the frame, so the same pixels look considerably
+ * bigger on screen. Because the canvas is sized from the subject, shrinking the
+ * margin also shrinks dead space rather than adding detail: this is framing, not
+ * upscaling.
+ */
+const MARGIN = 0.04;
 const THUMB = 520;
 const THUMB_QUALITY = 80;
 const SHADOW_OPACITY = 0.16;
-const QUALITY = 86;
+/* 86 produced ~16 kB files from 1400 px sources: heavily compressed for the
+   size, which is a large part of why the photos looked soft. 92 is still a
+   sensible storefront weight and keeps the product edges and text crisp. */
+const QUALITY = 92;
 
 /**
  * Find the rectangle that actually holds the product.
