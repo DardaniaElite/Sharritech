@@ -281,3 +281,85 @@ describe('request snapshot', () => {
     assert.equal(db.read().products.length, before + 1);
   });
 });
+
+describe('contact form', () => {
+  /** Fetch the contact page and pull out its CSRF token. */
+  async function formToken(locale = 'sq') {
+    const html = await (await get(`/kontakt${locale === 'sq' ? '' : `?lang=${locale}`}`)).text();
+    const token = html.match(/name="_csrf" value="([^"]+)"/);
+    assert.ok(token, 'the contact form must carry a CSRF token');
+    return token[1];
+  }
+
+  const post = (fields) =>
+    fetch(`${base}/kontakt`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(fields),
+      redirect: 'manual',
+    });
+
+  test('a rejected message explains why, in the visitor’s language', async () => {
+    const token = await formToken();
+    const res = await post({
+      _csrf: token,
+      name: 'Ana',
+      email: 'not-an-email',
+      message: 'Përshëndetje, dua një frigorifer.',
+    });
+    assert.equal(res.status, 400);
+    const html = await res.text();
+    assert.match(html, /alert alert-err/, 'the error is rendered in the form');
+    assert.match(html, /Email-i nuk është i vlefshëm/);
+  });
+
+  test('a rejected message keeps what the visitor typed', async () => {
+    const token = await formToken();
+    const res = await post({
+      _csrf: token,
+      name: 'Ana Krasniqi',
+      email: 'bad',
+      phone: '044123456',
+      subject: 'Pyetje',
+      message: 'Përshëndetje, dua të pyes për çmimin e frigoriferit Samsung.',
+    });
+    const html = await res.text();
+    assert.match(html, /value="Ana Krasniqi"/, 'the name must not be wiped');
+    assert.match(html, /value="044123456"/, 'the phone must not be wiped');
+    assert.match(
+      html,
+      /Përshëndetje, dua të pyes për çmimin e frigoriferit Samsung\./,
+      'the message must not be wiped'
+    );
+  });
+
+  test('echoed input is escaped, so a rejection cannot reflect script', async () => {
+    const token = await formToken();
+    const res = await post({
+      _csrf: token,
+      name: '<script>alert(1)</script>',
+      email: 'x',
+      message: 'hi',
+    });
+    const html = await res.text();
+    assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
+    assert.match(html, /&lt;script&gt;/);
+  });
+
+  test('a message without a CSRF token is refused', async () => {
+    const res = await post({ name: 'Ana', email: 'a@b.co', message: 'Përshëndetje atje' });
+    assert.equal(res.status, 403);
+  });
+
+  test('a valid message is accepted and redirects to the confirmation', async () => {
+    const token = await formToken();
+    const res = await post({
+      _csrf: token,
+      name: 'Ana Krasniqi',
+      email: 'ana@example.com',
+      message: 'Përshëndetje, dua të pyes për çmimin e frigoriferit Samsung RB34T602EB1.',
+    });
+    assert.equal(res.status, 303);
+    assert.match(res.headers.get('location'), /derguar=1/);
+  });
+});

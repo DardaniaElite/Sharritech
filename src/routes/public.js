@@ -351,12 +351,26 @@ router.get('/kontakt', (req, res) => {
 
 router.post('/kontakt', ratelimit.formLimiter(), asyncHandler(async (req, res) => {
   const ctx = pageContext(req);
+  /* Keep what was typed. A rejected message should cost the visitor a correction,
+     not the whole paragraph they just wrote. Only the known fields are echoed
+     back, so a crafted body cannot inject arbitrary markup into the form. */
+  const echoed = {};
+  for (const field of ['name', 'email', 'phone', 'subject', 'message']) {
+    echoed[field] = String(req.body?.[field] ?? '').slice(0, 2000);
+  }
+
   const fail = (message, status = 400) =>
     sendPage(req, res, {
       status,
       title: 'Kontakt',
       body: pages
-        .contact({ locale: ctx.locale, settings: ctx.settings, sent: false, error: message })
+        .contact({
+          locale: ctx.locale,
+          settings: ctx.settings,
+          sent: false,
+          error: message,
+          values: echoed,
+        })
         .toString(),
     });
 

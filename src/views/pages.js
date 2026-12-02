@@ -327,7 +327,12 @@ function productDetail({ locale, settings, product, related, categories }) {
 
 /* --------------------------------------------------------------- contact */
 
-function contact({ locale, settings, sent, error }) {
+function contact({ locale, settings, sent, error, values = {} }) {
+  /* Re-render what the visitor typed when their message is rejected. Wiping the
+     form on a validation error means retyping a paragraph because one character
+     was wrong, which is how people give up and phone instead. Textarea content
+     is escaped by the template like any other value. */
+  const kept = (field) => String(values[field] || '');
   const suffix = c.langSuffix(locale);
   return html`
     ${c.pageHead({
@@ -351,26 +356,31 @@ function contact({ locale, settings, sent, error }) {
                 <div class="field-row">
                   <div class="field">
                     <label for="c-name">${t(locale, 'contact.name')} *</label>
-                    <input class="input" id="c-name" name="name" type="text" required maxlength="80" autocomplete="name">
+                    <input class="input" id="c-name" name="name" type="text" required maxlength="80"
+                       autocomplete="name" value="${kept('name')}">
                   </div>
                   <div class="field">
                     <label for="c-email">${t(locale, 'contact.email')}</label>
-                    <input class="input" id="c-email" name="email" type="email" maxlength="120" autocomplete="email">
+                    <input class="input" id="c-email" name="email" type="email" maxlength="120"
+                       autocomplete="email" value="${kept('email')}">
                   </div>
                 </div>
                 <div class="field-row">
                   <div class="field">
                     <label for="c-phone">${t(locale, 'contact.phone')}</label>
-                    <input class="input" id="c-phone" name="phone" type="tel" maxlength="40" autocomplete="tel">
+                    <input class="input" id="c-phone" name="phone" type="tel" maxlength="40"
+                       autocomplete="tel" value="${kept('phone')}">
                   </div>
                   <div class="field">
                     <label for="c-subject">${t(locale, 'contact.subject')}</label>
-                    <input class="input" id="c-subject" name="subject" type="text" maxlength="120">
+                    <input class="input" id="c-subject" name="subject" type="text" maxlength="120"
+                       value="${kept('subject')}">
                   </div>
                 </div>
                 <div class="field">
                   <label for="c-message">${t(locale, 'contact.message')} *</label>
-                  <textarea class="textarea" id="c-message" name="message" required maxlength="2000" rows="6"></textarea>
+                  <textarea class="textarea" id="c-message" name="message" required maxlength="2000"
+                            rows="6">${kept('message')}</textarea>
                 </div>
                 <button class="btn" type="submit">${t(locale, 'contact.send')} ${raw(icon('arrowRight', { size: 17 }))}</button>
               </form>

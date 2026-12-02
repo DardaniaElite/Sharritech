@@ -858,7 +858,19 @@ p { text-wrap: pretty; }
 .card-box-head .actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 .card-box-body { padding: 18px; }
 
-.table-wrap { overflow-x: auto; }
+/* A wide table on a narrow screen scrolls sideways. Without a visible cue the
+   last columns simply look absent, so the fade on the right edge says "there is
+   more" until the reader scrolls to the end. */
+.table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  background:
+    linear-gradient(to right, var(--surface) 30%, rgba(255, 255, 255, 0)) left / 40px 100% no-repeat,
+    linear-gradient(to left, var(--surface) 30%, rgba(255, 255, 255, 0)) right / 40px 100% no-repeat,
+    radial-gradient(farthest-side at 0 50%, rgba(11, 17, 32, 0.12), transparent) left / 14px 100% no-repeat,
+    radial-gradient(farthest-side at 100% 50%, rgba(11, 17, 32, 0.12), transparent) right / 14px 100% no-repeat;
+  background-attachment: local, local, scroll, scroll;
+}
 table.data { width: 100%; border-collapse: collapse; font-size: 0.87rem; }
 table.data th {
   text-align: left; font-size: 0.73rem; text-transform: uppercase; letter-spacing: 0.07em;
@@ -946,6 +958,21 @@ table.data .row-actions { display: flex; gap: 6px; justify-content: flex-end; }
   padding: 11px 16px; border-radius: var(--r-md);
   background: var(--warn-100); color: #8a5b08; border: 1px solid #fbd88a;
   font-size: 0.85rem; font-weight: 550; margin-bottom: 18px;
+}
+
+@media (max-width: 720px) {
+  /* On a phone the catalogue table keeps its thumbnail and name but drops the
+     columns that only repeat what the row already says, so the actions stay
+     reachable without a long sideways scroll. */
+  table.data { font-size: 0.82rem; }
+  table.data th, table.data td { padding: 9px 8px; }
+  table.data .sub { display: none; }
+  table.data .row-actions { gap: 2px; }
+  .quality-list li { flex-direction: column; gap: 6px; }
+  .pagination { padding: 26px 0 4px; }
+  .pagination a, .pagination span { min-width: 34px; height: 34px; font-size: 0.82rem; }
+  .catalog-search { margin-bottom: 14px; }
+  .catalog-search .btn { padding: 8px 12px; }
 }
 
 @media (max-width: 960px) {
