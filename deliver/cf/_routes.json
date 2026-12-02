@@ -1,0 +1,16 @@
+{
+  "__comment": [
+    "Cloudflare Workers Static Assets routing.",
+    "Only use this file if you deploy with 'wrangler deploy'. For a Pages",
+    "project (uploaded via git or direct upload) Cloudflare reads _headers and",
+    "_redirects and ignores this file, so it does no harm sitting here.",
+    "Keep the asset binding name as ASSETS: wrangler.jsonc refers to it."
+  ],
+  "version": 1,
+  "include": ["/*"],
+  "exclude": [
+    "/_headers",
+    "/_redirects",
+    "/_routes.json"
+  ]
+}

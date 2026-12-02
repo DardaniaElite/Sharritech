@@ -314,7 +314,17 @@ async function main() {
 
     /* ---- 404 ---- */
     const notFound = await fetchHtml('/nuk-ekziston-kjo-faqe');
-    writePage('404.html', rewriteUrls(notFound.html));
+    /* This file is served for every unknown URL, so it cannot claim one
+       canonical address for itself. Stripping it also keeps the export honest:
+       a relative canonical ("/index.html" when the site is built for a domain
+       root) is invalid, and an absolute one would point every mistyped URL at
+       the home page's canonical. */
+    writePage(
+      '404.html',
+      rewriteUrls(notFound.html)
+        .replace(/\s*<link rel="canonical" href="[^"]*"\s*\/?>/gi, '')
+        .replace(/\s*<meta property="og:url" content="[^"]*"\s*\/?>/gi, '')
+    );
 
     /* GitHub Pages runs Jekyll over a branch deploy unless .nojekyll exists.
        Jekyll is not a pass-through: it evaluates every file it copies and

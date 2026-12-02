@@ -1,0 +1,11 @@
+# Cloudflare manages robots.txt for a zone where "Managed robots.txt" is on.
+# If it is off, this file is served as-is.
+#
+# The sitemap is absolute and must match the domain the site is served from.
+# The build writes the real one; this copy exists only as a fallback for a
+# manual Cloudflare upload.
+User-agent: *
+Allow: /
+Disallow: /uploads/originals/
+
+Sitemap: https://sharri.tech/sitemap.xml

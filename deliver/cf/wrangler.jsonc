@@ -1,0 +1,16 @@
+{
+  // Deploy the static shop to Cloudflare with:
+  //   npx wrangler deploy --config deliver/cf/wrangler.jsonc
+  // after copying wrangler.jsonc and the built site next to each other, or
+  // simply drop this file in the build directory and run wrangler there.
+  // See docs/CLOUDFLARE.md.
+  "name": "sharritech",
+  "compatibility_date": "2025-01-01",
+  "assets": {
+    "directory": "./",
+    "not_found_handling": "404-page",
+    // _redirects is honoured by the Pages pipeline; for Workers the same job is
+    // done by the rules in this file, so keep both in sync if you add one.
+    "html_handling": "auto-trailing-slash"
+  }
+}
