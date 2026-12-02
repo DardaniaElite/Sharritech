@@ -399,8 +399,20 @@ function productsList({ user, stats, products, categories, filters, flash, page,
   });
 }
 
-function productForm({ user, stats, product, categories, flash, isNew }) {
+function productForm({ user, stats, product, categories, flash, isNew, fieldErrors = {} }) {
   const csrf = user.__csrf;
+
+  /**
+   * Renders the error under a field and marks the input as invalid.
+   * `aria-invalid` + `aria-describedby` is what makes the message reach a screen
+   * reader, not just a sighted user.
+   */
+  const err = (name) =>
+    fieldErrors[name]
+      ? html`<p class="field-error" id="err-${name}">${fieldErrors[name]}</p>`
+      : '';
+  const invalid = (name) =>
+    fieldErrors[name] ? raw('aria-invalid="true" aria-describedby="err-' + name + '"') : raw('');
   const action = isNew ? '/admin/produktet/i-re' : `/admin/produktet/${product.id}`;
   const images = product.images || [];
   const specsText = (product.specs || []).map((s) => `${s.label}: ${s.value}`).join('\n');
@@ -425,7 +437,8 @@ function productForm({ user, stats, product, categories, flash, isNew }) {
             <div class="card-box-body">
               <div class="field">
                 <label for="name">Emri (shqip) *</label>
-                <input class="input" type="text" id="name" name="name" value="${product.name || ''}" required maxlength="140">
+                <input class="input" type="text" id="name" name="name" value="${product.name || ''}" required maxlength="140" ${invalid('name')}>
+                ${err('name')}
               </div>
               <div class="field-row">
                 <div class="field">
@@ -461,12 +474,14 @@ function productForm({ user, stats, product, categories, flash, isNew }) {
               <div class="field-row">
                 <div class="field">
                   <label for="price">Çmimi (€)</label>
-                  <input class="input" id="price" name="price" inputmode="decimal" value="${product.price ?? ''}" placeholder="399.00">
+                  <input class="input" id="price" name="price" inputmode="decimal" value="${product.price ?? ''}" placeholder="399.00" ${invalid('price')}>
+                  ${err('price')}
                   <span class="hint">Lëreni bosh për «çmim me kërkesë».</span>
                 </div>
                 <div class="field">
                   <label for="oldPrice">Çmimi i vjetër (€)</label>
-                  <input class="input" id="oldPrice" name="oldPrice" inputmode="decimal" value="${product.oldPrice ?? ''}" placeholder="459.00">
+                  <input class="input" id="oldPrice" name="oldPrice" inputmode="decimal" value="${product.oldPrice ?? ''}" placeholder="459.00" ${invalid('oldPrice')}>
+                  ${err('oldPrice')}
                   <span class="hint">Nëse plotësohet, shfaqet zbritja.</span>
                 </div>
               </div>

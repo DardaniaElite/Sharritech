@@ -64,6 +64,31 @@ const config = {
     hsts: bool(process.env.ENABLE_HSTS, IS_PROD && bool(process.env.COOKIE_SECURE, true)),
   },
 
+  log: {
+    level: process.env.LOG_LEVEL || (IS_PROD ? 'info' : 'debug'),
+    // Rotating file output. Empty string disables it (stdout only), which is
+    // what container platforms with their own log collection want.
+    dir: process.env.LOG_DIR === '' ? '' : path.resolve(ROOT, process.env.LOG_DIR || 'logs'),
+    maxSizeMb: int(process.env.LOG_MAX_SIZE_MB, 10),
+    keep: Math.max(1, int(process.env.LOG_KEEP, 5)),
+  },
+
+  // Rate limits, per IP. Deliberately generous for browsing, tight for writes.
+  rateLimit: {
+    enabled: bool(process.env.RATE_LIMIT, true),
+    windowMs: int(process.env.RATE_LIMIT_WINDOW_MINUTES, 10) * 60 * 1000,
+    // A page view is several requests (page + css + js + photos), so a budget
+    // that looks generous per request is tight per visit. This allows roughly
+    // 60 full page views in ten minutes from one address.
+    general: int(process.env.RATE_LIMIT_GENERAL, 2000),
+    // Per IP, per window. Must stay comfortably above LOGIN_MAX_ATTEMPTS: the
+    // account-aware lockout in security.js is the primary defence, this limiter
+    // only stops one address hammering the endpoint across many usernames.
+    login: int(process.env.RATE_LIMIT_LOGIN, 50),
+    form: int(process.env.RATE_LIMIT_FORM, 8),
+    search: int(process.env.RATE_LIMIT_SEARCH, 60),
+  },
+
   uploads: {
     maxBytes: int(process.env.MAX_UPLOAD_MB, 8) * 1024 * 1024,
     maxFiles: int(process.env.MAX_UPLOAD_FILES, 6),

@@ -10,6 +10,9 @@ const config = require('../config');
 const store = require('../store');
 const db = require('../db');
 const csrf = require('../csrf');
+const ratelimit = require('../ratelimit');
+const { asyncHandler } = require('../errors');
+const { validate, schemas } = require('../validation');
 const pages = require('../views/pages');
 const { layout } = require('../views/layout');
 const { normalizeLocale, DEFAULT_LOCALE } = require('../i18n');
@@ -305,7 +308,7 @@ router.get('/kontakt', (req, res) => {
   });
 });
 
-router.post('/kontakt', (req, res) => {
+router.post('/kontakt', ratelimit.formLimiter(), asyncHandler(async (req, res) => {
   const ctx = pageContext(req);
   const fail = (message, status = 400) =>
     sendPage(req, res, {
@@ -316,26 +319,33 @@ router.post('/kontakt', (req, res) => {
         .toString(),
     });
 
-  // CSRF + honeypot + per-IP rate limit (contact forms are the classic spam target)
-  if (!csrf.verify(req.body._csrf)) return fail('Sesioni ka skaduar. Rifreskoni faqen dhe provoni përsëri.', 403);
-  if (String(req.body.website || '').trim()) return res.redirect(303, '/kontakt?derguar=1');
-
-  const limit = csrf.rateLimit({ key: `contact:${req.ip}`, max: 5, windowMs: 10 * 60 * 1000 });
-  if (!limit.allowed) {
-    return fail('Keni dërguar shumë mesazhe. Provoni përsëri pas 10 minutash.', 429);
+  // Three layers, cheapest first:
+  //   1. CSRF      — stops another site posting this form on a visitor's behalf
+  //   2. honeypot  — a field a human never fills in; silently accepted as sent so
+  //                  bots do not learn they were caught
+  //   3. rate limit — applied by the `formLimiter` middleware on this route
+  if (!csrf.verify(req.body._csrf)) {
+    return fail('Sesioni ka skaduar. Rifreskoni faqen dhe provoni përsëri.', 403);
+  }
+  if (String(req.body.website || '').trim()) {
+    return res.redirect(303, '/kontakt?derguar=1');
   }
 
-  store
-    .createMessage({ ...req.body, locale: ctx.locale }, { ip: req.ip })
-    .then((result) => {
-      if (!result.ok) return fail(result.error);
-      return res.redirect(303, `/kontakt?derguar=1${ctx.locale === 'sq' ? '' : `&lang=${ctx.locale}`}`);
-    })
-    .catch((err) => {
-      console.error('[contact] failed:', err);
-      return fail('Mesazhi nuk u dërgua. Provoni përsëri ose telefononi.', 500);
-    });
-});
+  // Validate before writing: a three-word "test" should be rejected here, not
+  // land in the admin's inbox.
+  const parsed = validate(schemas.contactForm, req.body);
+  if (!parsed.ok) return fail(parsed.message, 400);
+
+  const result = await store.createMessage(
+    { ...parsed.data, locale: parsed.data.locale || ctx.locale },
+    { ip: req.ip }
+  );
+  if (!result.ok) return fail(result.error);
+  return res.redirect(
+    303,
+    `/kontakt?derguar=1${ctx.locale === 'sq' ? '' : `&lang=${ctx.locale}`}`
+  );
+}));
 
 /* ---------------------------------------------------------------- about */
 

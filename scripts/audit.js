@@ -18,6 +18,13 @@ const path = require('path');
 const fs = require('fs');
 
 process.env.DATA_DIR = process.env.DATA_DIR || 'data';
+// The auditor is a crawler: it fetches over a thousand URLs in a few seconds,
+// which is exactly what the per-IP rate limiter exists to stop. It is a local,
+// first-party process, so it turns the limiter off rather than fighting it.
+process.env.RATE_LIMIT = 'false';
+// …and it prints its own report, so keep the request log out of stdout.
+process.env.LOG_LEVEL = 'error';
+process.env.LOG_DIR = '';
 
 const { createApp } = require('../src/app');
 const db = require('../src/db');

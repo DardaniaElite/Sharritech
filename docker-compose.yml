@@ -1,0 +1,52 @@
+# SharriTech — local production-like stack.
+#
+#   cp .env.example .env      # then edit ADMIN_PASSWORD
+#   docker compose up -d --build
+#
+# The named volume keeps the catalogue, photos and logs across restarts and
+# image rebuilds. `docker compose down -v` deletes them.
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: sharritech:latest
+    container_name: sharritech
+    restart: unless-stopped
+    ports:
+      - '${PORT:-3000}:3000'
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATA_DIR: /data
+      UPLOAD_DIR: /data/uploads
+      LOG_DIR: /data/logs
+      PORT: 3000
+      HOST: 0.0.0.0
+      # Set to sqlite for a real database file instead of the JSON document.
+      DB_BACKEND: ${DB_BACKEND:-json}
+    volumes:
+      - sharritech-data:/data
+    # Give Node time to finish in-flight writes before the container is killed.
+    stop_grace_period: 15s
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/robots.txt').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
+
+volumes:
+  sharritech-data:
+    name: sharritech-data

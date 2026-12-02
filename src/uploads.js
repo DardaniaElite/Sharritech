@@ -18,6 +18,7 @@ const crypto = require('crypto');
 const multer = require('multer');
 const config = require('./config');
 const image = require('./image');
+const logger = require('./logger');
 
 const SIGNATURES = [
   { ext: '.jpg', mime: 'image/jpeg', test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
@@ -93,21 +94,36 @@ async function persist(buffer) {
 function remove(publicPath) {
   const match = /^\/uploads\/([a-z0-9._-]+)$/i.exec(String(publicPath || ''));
   if (!match) return false;
+
   const target = path.join(config.uploadDir, path.basename(match[1]));
   // Guard: never leave the uploads directory.
   if (!target.startsWith(config.uploadDir + path.sep)) return false;
+
+  // Derive the thumbnail from the *filename*, not from the absolute path:
+  // replacing an extension on the full path is what silently missed the
+  // thumbnail and left it orphaned on disk for ever.
+  const name = path.basename(target);
+  const thumbName = name.replace(/(\.[a-z0-9]+)$/i, '-t$1');
+  const thumb = path.join(config.uploadDir, thumbName);
+
   try {
     let removed = false;
     if (fs.existsSync(target)) {
       fs.unlinkSync(target);
       removed = true;
     }
-    const thumb = path.join(config.uploadDir, target.replace(/(\.[a-z0-9]+)$/i, '-t$1'));
-    if (thumb.startsWith(config.uploadDir + path.sep) && fs.existsSync(thumb)) fs.unlinkSync(thumb);
+    if (
+      thumb !== target &&
+      thumb.startsWith(config.uploadDir + path.sep) &&
+      fs.existsSync(thumb)
+    ) {
+      fs.unlinkSync(thumb);
+      removed = true;
+    }
     if (removed) image.invalidateListing();
     return removed;
   } catch (err) {
-    console.error('[uploads] remove failed:', err.message);
+    logger.error({ message: err.message, file: name }, 'upload removal failed');
   }
   return false;
 }
