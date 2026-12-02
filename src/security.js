@@ -156,6 +156,10 @@ function securityHeaders() {
         "base-uri 'self'",
         "object-src 'none'",
         "frame-ancestors 'self'",
+        /* The contact page embeds a Google map per branch so a visitor can see
+           where the shop is without leaving. Only the maps host is allowed to
+           be framed; everything else stays blocked. */
+        "frame-src https://maps.google.com https://www.google.com",
         "form-action 'self'",
         "img-src 'self' data: blob:",
         "font-src 'self' data:",
