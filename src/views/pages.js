@@ -342,6 +342,7 @@ function contact({ locale, settings, sent, error }) {
               ${error ? html`<div class="alert alert-err">${raw(icon('alert', { size: 18 }))} ${error}</div>` : ''}
               <form method="post" action="/kontakt">
                 <input type="hidden" name="_csrf" value="${settings.__csrf || ''}">
+                <input type="hidden" name="locale" value="${locale}">
                 <input class="hp-field" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" value="">
                 <div class="field-row">
                   <div class="field">

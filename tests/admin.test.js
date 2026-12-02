@@ -367,3 +367,37 @@ describe('failure handling', () => {
     assert.match(res.text, /Diçka shkoi keq|Gabim/);
   });
 });
+
+describe('orders', () => {
+  test('an order records the language the visitor used and can be filtered', async () => {
+    // Submit from the English contact page.
+    const visitor = new Client(base);
+    const form = await visitor.get('/kontakt?lang=en');
+    const submitted = await visitor.post('/kontakt', {
+      _csrf: csrfFrom(form.text),
+      locale: 'en',
+      name: 'John Smith',
+      email: 'john@example.com',
+      phone: '+447700900123',
+      subject: 'Order: Samsung TV',
+      message: 'I would like to order the 55 inch Samsung TV, is it in stock?',
+    });
+    assert.ok([302, 303].includes(submitted.status), `submission accepted (got ${submitted.status})`);
+
+    // It appears in the admin list with an English badge.
+    const client = new Client(base);
+    const login = await client.get('/admin/login');
+    await client.post('/admin/login', {
+      _csrf: csrfFrom(login.text),
+      username: 'admin',
+      password: 'NewStrongPass123',
+    });
+    const all = await client.get('/admin/mesazhet');
+    assert.match(all.text, /John Smith/, 'order is listed');
+    assert.match(all.text, /English/, 'language badge is shown');
+
+    // Filtering by German must not include the English order.
+    const german = await client.get('/admin/mesazhet?gjuha=de');
+    assert.ok(!german.text.includes('John Smith'), 'English order excluded from the German filter');
+  });
+});

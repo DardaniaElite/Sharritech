@@ -326,7 +326,7 @@ router.post('/kontakt', (req, res) => {
   }
 
   store
-    .createMessage(req.body, { ip: req.ip })
+    .createMessage({ ...req.body, locale: ctx.locale }, { ip: req.ip })
     .then((result) => {
       if (!result.ok) return fail(result.error);
       return res.redirect(303, `/kontakt?derguar=1${ctx.locale === 'sq' ? '' : `&lang=${ctx.locale}`}`);
