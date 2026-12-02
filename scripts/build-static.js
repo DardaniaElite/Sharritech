@@ -316,6 +316,13 @@ async function main() {
     const notFound = await fetchHtml('/nuk-ekziston-kjo-faqe');
     writePage('404.html', rewriteUrls(notFound.html));
 
+    /* GitHub Pages runs Jekyll over a branch deploy unless .nojekyll exists.
+       Jekyll is not a pass-through: it evaluates every file it copies and
+       silently omits ones it cannot process, which is the classic cause of a
+       page that exists in the repository and still answers 404. The site is
+       already-built HTML, so there is nothing for Jekyll to do. */
+    writePage('.nojekyll', '');
+
     /* ---- robots.txt and sitemap.xml, pointing at the public site ---- */
     const publicUrl = `${process.env.PUBLIC_ORIGIN || 'https://dardaniaelite.github.io'}${BASE}`;
     writePage('robots.txt', `User-agent: *\nAllow: /\nSitemap: ${publicUrl}/sitemap.xml\n`);
@@ -588,13 +595,13 @@ function publishToRoot() {
     'eslint.config.js', 'legacy', 'media', 'node_modules', 'package-lock.json',
     'package.json', 'public', 'render.yaml', 'scripts', 'server.js', 'src',
     'stylelint.config.js', 'tests', 'uploads', 'data', 'dist', '.github', '.arena',
-    '.env', 'build.log', 'logs', 'coverage',
+    '.env', 'build.log', 'logs', 'coverage', '.nojekyll',
   ]);
 
   /* What a published export is made of. Only these may be replaced or removed.
      Every root-level .html is generated, including the 250-odd legacy redirect
      stubs written by writeLegacyRedirects(). */
-  const PUBLISHED = /^(.*\.html|produkt|kategoria|css|js|fonts|media|robots\.txt|sitemap\.xml|favicon\.svg)$/;
+  const PUBLISHED = /^(.*\.html|produkt|kategoria|css|js|fonts|media|robots\.txt|sitemap\.xml|favicon\.svg|\.nojekyll)$/;
 
   let removed = 0;
   const unknown = [];
