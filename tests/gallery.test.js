@@ -251,3 +251,49 @@ describe('saving locations from the admin panel', () => {
     assert.equal(db.read().settings.locations.length, 1);
   });
 });
+
+describe('in-stock filter', () => {
+  /* The catalogue has no stock filter, so a buyer cannot exclude what cannot be
+     collected today. gjirafa50 has one; it is useful without a cart. */
+  test('marks one product out of stock and excludes it', async () => {
+    await db.mutate((s) => {
+      const target = s.products.find((p) => p.slug === 'nje-foto');
+      if (target) target.stock = 'out';
+    });
+
+    const all = await get('/produkte');
+    const filtered = await get('/produkte?stock=in');
+    const count = (html) => Number((html.match(/class="small muted nowrap">(\d+)/) || [])[1]);
+
+    assert.equal(count(all.html), 2, 'both products should show without the filter');
+    assert.equal(count(filtered.html), 1, 'the out-of-stock product should be excluded');
+    assert.doesNotMatch(filtered.html, /Televizor një foto/);
+  });
+
+  test('the toggle says which state it is in, and how to leave it', async () => {
+    const on = await get('/produkte?stock=in');
+    assert.match(on.html, /class="stock-toggle active"/);
+    assert.match(on.html, /aria-pressed="true"/);
+    const onHref = on.html.match(/<a class="stock-toggle active" href="([^"]+)"/);
+    assert.ok(onHref, 'the active toggle is not marked active');
+    assert.doesNotMatch(onHref[1], /stock=in/, 'the active toggle must link back off');
+
+    const off = await get('/produkte');
+    assert.match(off.html, /aria-pressed="false"/);
+    assert.match(off.html, /stock=in/, 'the inactive toggle must link to the filtered view');
+  });
+
+  test('filtering keeps the search term and sort order', async () => {
+    const html = (await get('/produkte?q=frizider&sort=priceAsc')).html;
+    const toggle = html.match(/<a class="stock-toggle[^>]*href="([^"]+)"/);
+    assert.ok(toggle, 'no stock toggle');
+    assert.match(toggle[1], /q=frizider/, 'search term dropped by the toggle');
+    assert.match(toggle[1], /sort=priceAsc/, 'sort order dropped by the toggle');
+    assert.match(toggle[1], /stock=in/);
+  });
+
+  test('it works without JavaScript, because it is a link', async () => {
+    const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
+    assert.doesNotMatch(js, /stock-toggle/, 'the filter must not need script');
+  });
+});

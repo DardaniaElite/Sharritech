@@ -225,7 +225,7 @@ function pagination({ page, pages, basePath, params = {}, locale = 'sq' }) {
  * Sorting + result count toolbar. Filters are plain links/selects so they work
  * with JS disabled and remain shareable URLs.
  */
-function toolbar({ locale, total, sort, sortOptions, chips = [], basePath, params = {} }) {
+function toolbar({ locale, total, sort, sortOptions, chips = [], basePath, params = {}, inStock = false }) {
   return html`
     <div class="toolbar">
       <div class="chips">
@@ -239,6 +239,21 @@ function toolbar({ locale, total, sort, sortOptions, chips = [], basePath, param
         )}
       </div>
       <span class="small muted nowrap">${total} ${t(locale, 'common.results')}</span>
+
+      ${/* A plain link, not a form control: it has to work without JavaScript,
+           keep the current search and sort, and be shareable. Building it as a
+           URL with and without ?stock=in does all three. */ ''}
+      ${(() => {
+        const base = { ...params };
+        const off = qs({ ...base, stock: undefined, page: undefined });
+        const on = qs({ ...base, stock: 'in', page: undefined });
+        return html`
+          <a class="stock-toggle ${inStock ? 'active' : ''}" href="${basePath}${inStock ? off : on}"
+             ${raw(inStock ? 'aria-pressed="true"' : 'aria-pressed="false"')}>
+            ${raw(icon('check', { size: 14 }))} ${t(locale, 'filters.inStock')}
+          </a>
+        `;
+      })()}
       <form method="get" action="${basePath}" class="select-wrap">
         ${Object.entries(params).map(([key, value]) =>
           key === 'sort' || key === 'page' || value === undefined || value === null || value === ''

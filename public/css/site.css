@@ -663,6 +663,20 @@ p { text-wrap: pretty; }
 /* ------------------------------------------------------------- store locations
    Two branches today, so a plain two-column grid; it collapses to one column
    well before the cards get too narrow to read. */
+/* "In stock only" toggle: an anchor styled as a chip, because it must work
+   without JavaScript and stay shareable as a URL. */
+.stock-toggle {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 13px; border-radius: 999px;
+  border: 1px solid var(--line); background: #fff;
+  color: var(--ink-600); font-size: 0.82rem; font-weight: 600;
+  text-decoration: none; white-space: nowrap;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.stock-toggle:hover { border-color: var(--brand-500); color: var(--brand-600); }
+.stock-toggle.active { background: var(--brand-500); border-color: var(--brand-500); color: #fff; }
+.stock-toggle:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; }
+
 .locations { margin-top: clamp(28px, 4vw, 44px); }
 .locations-title { font-size: clamp(1.15rem, 2vw, 1.4rem); margin: 0 0 16px; letter-spacing: -0.02em; }
 .locations-grid {

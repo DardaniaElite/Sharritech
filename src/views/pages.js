@@ -121,7 +121,7 @@ function home({ locale, categories, featured, latest, stats }) {
 
 /* ---------------------------------------------------------------- catalog */
 
-function catalog({ locale, categories, list, activeCategory, q, sort, basePath, params }) {
+function catalog({ locale, categories, list, activeCategory, q, sort, inStock = false, basePath, params }) {
   const suffix = c.langSuffix(locale);
   const chips = [
     {
@@ -169,6 +169,7 @@ function catalog({ locale, categories, list, activeCategory, q, sort, basePath, 
           sort,
           sortOptions: SORT_LABELS(locale),
           chips,
+          inStock,
           basePath,
           params,
         })}

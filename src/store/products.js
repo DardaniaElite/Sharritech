@@ -175,6 +175,7 @@ function listProducts(query = {}) {
     perPage = 24,
     includeHidden = false,
     featured = null,
+    inStock = false,
   } = query;
 
   const cat = category ? categoryByIdOrSlug(category) : null;
@@ -189,6 +190,9 @@ function listProducts(query = {}) {
     if (!includeHidden && (p.hidden || p.visible === false)) return false;
     if (cat && p.categoryId !== cat.id) return false;
     if (featured !== null && Boolean(p.featured) !== Boolean(featured)) return false;
+    // A buyer filtering for stock wants what can be collected today; "low" still
+    // counts as available, only "out" is excluded.
+    if (inStock && p.stock === 'out') return false;
     if (!needle) return true;
     return [p.name, p.nameEn, p.nameDe, p.brand, p.barcode]
       .filter(Boolean)
