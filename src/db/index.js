@@ -54,6 +54,49 @@ function cached(key, produce) {
 
 function invalidate() {
   cache.clear();
+  snapshot.holder = null;
+}
+
+/* ------------------------------------------------------- request snapshot */
+
+/**
+ * One document per request.
+ *
+ * A single storefront page calls into the store dozens of times — the layout
+ * wants the settings, the header wants the categories, the page body wants
+ * products, and the storefront runs the same lookups inside helpers. Each of
+ * those used to deep-copy the entire 127 kB document, because `read()` hands out
+ * a defensive copy (it must: a caller may hold the result across an await while
+ * another request commits a write).
+ *
+ * This scopes that copy to the request instead of the call. Express runs one
+ * request at a time per async context, so the snapshot cannot leak between
+ * visitors, and it is dropped on `res` 'close', which always fires — a successful
+ * response, a redirect, or a client that hangs up early.
+ *
+ * Correctness is preserved because a write clears both the snapshot and the
+ * cache: within one request, a handler that mutates and then re-reads sees the
+ * new state, exactly as before.
+ */
+const snapshot = { holder: null, active: false };
+
+/**
+ * Install a per-request document cache. Must be mounted as middleware.
+ *
+ * Outside a request — scripts, tests, the static exporter — `active` stays
+ * false and every `read()` returns its own copy, exactly as it always did.
+ * @returns {import('express').RequestHandler}
+ */
+function requestScope() {
+  return (req, res, next) => {
+    snapshot.holder = null;
+    snapshot.active = true;
+    res.once('close', () => {
+      snapshot.active = false;
+      snapshot.holder = null;
+    });
+    next();
+  };
 }
 
 /**
@@ -61,10 +104,15 @@ function invalidate() {
  *
  * Always a defensive copy: a caller may hold it across an await while another
  * request commits a write, and handing out live state meant a pending response
- * could render half-applied data.
+ * could render half-applied data. Within one request the copy is reused; see
+ * `requestScope`.
  */
 function read() {
-  return impl.read();
+  if (!snapshot.active) return impl.read();
+  if (snapshot.holder) return snapshot.holder;
+  const document = impl.read();
+  snapshot.holder = document;
+  return document;
 }
 
 /**
@@ -90,6 +138,7 @@ module.exports = {
   isEmpty: () => (impl.isEmpty ? impl.isEmpty() : false),
   cached,
   invalidate,
+  requestScope,
   /** Escape hatch, only valid for the sqlite backend. */
   raw: impl.raw,
 };

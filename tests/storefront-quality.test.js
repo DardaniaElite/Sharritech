@@ -247,3 +247,37 @@ describe('data quality report', () => {
     assert.equal(JSON.stringify(db.read().products), before);
   });
 });
+
+describe('request snapshot', () => {
+  /* The snapshot is a performance change, and performance changes that break
+     correctness are the worst kind. These are the guarantees it must keep. */
+  test('a read is still a copy: callers cannot mutate stored data', () => {
+    const first = db.read();
+    first.products.push({ id: 'phantom' });
+    assert.equal(
+      db.read().products.some((p) => p.id === 'phantom'),
+      false,
+      'mutating a read result must not touch the store'
+    );
+  });
+
+  test('a write is visible to the very next read in the same request', async () => {
+    const before = db.read().products.length;
+    await store.createProduct({ name: 'Snapshot Probe', price: 1, categoryId: '' }, 'test');
+    assert.equal(
+      db.read().products.length,
+      before + 1,
+      'the snapshot must be dropped when a mutation commits'
+    );
+  });
+
+  test('the snapshot does not survive the response', async () => {
+    // A request reads, so a snapshot is installed; when it finishes the next
+    // direct read must go back to the backend.
+    await (await get('/produkte')).text();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const before = db.read().products.length;
+    await store.createProduct({ name: 'Post Request Probe', price: 1, categoryId: '' }, 'test');
+    assert.equal(db.read().products.length, before + 1);
+  });
+});

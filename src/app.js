@@ -88,6 +88,10 @@ function createApp() {
       threshold: 1024,
     })
   );
+  /* One document snapshot per request: a page reads the store dozens of times
+     and each read is otherwise a full deep copy. Dropped when the response
+     closes, so nothing leaks between requests. */
+  app.use(db.requestScope());
   app.use(cookieParser());
   app.use(express.urlencoded({ extended: false, limit: '64kb' }));
   app.use(express.json({ limit: '64kb' }));
