@@ -235,15 +235,25 @@ function catalogHandler(req, res) {
     ? Math.min(Math.max(requestedPerPage, 1), 500)
     : 24;
 
+  /* "In stock only" is a checkbox, so its absence means off rather than
+     unset: anything other than an explicit true keeps the full catalogue. */
+  const inStock = req.query.stock === 'in';
+
   const list = store.listProducts({
     q,
     category: category ? category.slug : '',
     sort,
+    inStock,
     page: req.query.page,
     perPage,
   });
 
-  const params = { q: q || undefined, category: category ? category.slug : undefined, sort };
+  const params = {
+    q: q || undefined,
+    category: category ? category.slug : undefined,
+    sort,
+    stock: inStock ? 'in' : undefined,
+  };
   return sendPage(req, res, {
     title: category ? category.name : null,
     description: category ? category.description : ctx.settings.tagline,
@@ -255,6 +265,7 @@ function catalogHandler(req, res) {
         activeCategory: category ? category.slug : null,
         q,
         sort,
+        inStock,
         basePath: '/produkte',
         params,
       })

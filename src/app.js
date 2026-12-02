@@ -93,7 +93,12 @@ function createApp() {
      closes, so nothing leaks between requests. */
   app.use(db.requestScope());
   app.use(cookieParser());
-  app.use(express.urlencoded({ extended: false, limit: '64kb' }));
+  /* `extended: true` is what makes `locations[0][name]` arrive as an array of
+     objects. With `extended: false` the body parser treats that name as one
+     literal key, which silently produced an empty list and would have wiped the
+     shop's branches on the next settings save. Nothing else on the site uses
+     bracketed field names, so this only affects the locations editor. */
+  app.use(express.urlencoded({ extended: true, limit: '64kb' }));
   app.use(express.json({ limit: '64kb' }));
 
   // Coarse per-IP budget for everything that is not a static asset.

@@ -209,6 +209,35 @@ describe('static export: the committed root export is not stale', () => {
     );
   });
 
+  test('the canonical names a file that exists, not a route', () => {
+    /* The app renders ".../produkte" for the Albanian page, which is correct
+       behind a router and a 404 on Pages. */
+    const canonical = index.match(/<link rel="canonical" href="([^"]+)"/)[1];
+    const rel = canonical.replace('https://dardaniaelite.github.io/Sharritech/', '') || 'index.html';
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), `canonical names a missing file: ${rel}`);
+  });
+
+  test('translated pages declare canonicals and alternates that exist', () => {
+    /* A ?lang=en canonical is a URL Pages cannot serve: it ignores the query
+       and returns the Albanian page, so search engines would index English
+       content under Albanian markup. */
+    for (const file of ['index-en.html', 'index-de.html']) {
+      const full = path.join(ROOT, file);
+      if (!fs.existsSync(full)) continue;
+      const html = fs.readFileSync(full, 'utf8');
+
+      const canonical = html.match(/<link rel="canonical" href="([^"]+)"/);
+      assert.ok(canonical, `${file} has no canonical`);
+      assert.doesNotMatch(canonical[1], /\?lang=/, `${file} canonical still uses ?lang=`);
+
+      for (const [, href] of html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)"/g)) {
+        assert.doesNotMatch(href, /\?lang=/, `${file} alternate still uses ?lang=`);
+      }
+      const alternates = [...html.matchAll(/<link rel="alternate" hreflang="([a-z-]+)" href="([^"]+)"/g)];
+      assert.ok(alternates.length >= 3, `${file} declares fewer than three alternates`);
+    }
+  });
+
   test('the export ships no server-only form', () => {
     /* A POST to a file on Pages is a 405, and a CSRF token verifies nothing
        without a server. Neither belongs in the export. */

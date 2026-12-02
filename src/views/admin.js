@@ -869,6 +869,7 @@ function messagesPage({ user, stats, messages, flash, localeFilter = '' }) {
 /* -------------------------------------------------------------- settings */
 
 function settingsPage({ user, stats, settings, flash, missing = [] }) {
+  const locations = Array.isArray(settings.locations) ? settings.locations : [];
   const csrf = user.__csrf;
   return adminLayout({
     title: 'Cilësimet',
@@ -944,6 +945,77 @@ function settingsPage({ user, stats, settings, flash, missing = [] }) {
                 <label for="s-years">Vite përvojë</label>
                 <input class="input" id="s-years" name="statsYears" type="number" min="0" max="99" value="${settings.statsYears}">
               </div>
+            </div>
+          </div>
+
+          <div class="card-box">
+            <div class="card-box-head">
+              <h2>Lokacionet</h2>
+              <span class="tiny muted">Deri në 6 dyqane</span>
+            </div>
+            <div class="card-box-body">
+              <p class="tiny muted mb-16">
+                Çdo lokacion shfaqet veçmas në faqen e kontaktit, me adresën, telefonin
+                dhe orarin e vet. Lërini bosh fushat që nuk vlejnë.
+              </p>
+              ${locations.map(
+                (loc, i) => html`
+                  <fieldset class="location-edit">
+                    <legend>Lokacioni ${i + 1}</legend>
+                    <div class="field-row">
+                      <div class="field">
+                        <label for="loc-${i}-name">Emri</label>
+                        <input class="input" id="loc-${i}-name" name="locations[${i}][name]"
+                               value="${loc.name}" maxlength="80" placeholder="Nazmi Gashi">
+                      </div>
+                      <div class="field">
+                        <label for="loc-${i}-phone">Telefoni</label>
+                        <input class="input" id="loc-${i}-phone" name="locations[${i}][phone]"
+                               value="${loc.phone}" maxlength="40" placeholder="+383 45 589 330">
+                      </div>
+                    </div>
+                    <div class="field">
+                      <label for="loc-${i}-address">Adresa</label>
+                      <input class="input" id="loc-${i}-address" name="locations[${i}][address]"
+                             value="${loc.address}" maxlength="200">
+                    </div>
+                    <div class="field">
+                      <label for="loc-${i}-hours">Orari</label>
+                      <input class="input" id="loc-${i}-hours" name="locations[${i}][hours]"
+                             value="${loc.hours}" maxlength="120" placeholder="06:00–23:00, çdo ditë">
+                    </div>
+                  </fieldset>
+                `
+              )}
+              ${locations.length < 6
+                ? html`
+                  <fieldset class="location-edit">
+                    <legend>Lokacion i re</legend>
+                    <div class="field-row">
+                      <div class="field">
+                        <label for="loc-new-name">Emri</label>
+                        <input class="input" id="loc-new-name" name="locations[${locations.length}][name]"
+                               maxlength="80" placeholder="Lëre bosh për të mos shtuar">
+                      </div>
+                      <div class="field">
+                        <label for="loc-new-phone">Telefoni</label>
+                        <input class="input" id="loc-new-phone" name="locations[${locations.length}][phone]"
+                               maxlength="40">
+                      </div>
+                    </div>
+                    <div class="field">
+                      <label for="loc-new-address">Adresa</label>
+                      <input class="input" id="loc-new-address" name="locations[${locations.length}][address]"
+                             maxlength="200">
+                    </div>
+                    <div class="field">
+                      <label for="loc-new-hours">Orari</label>
+                      <input class="input" id="loc-new-hours" name="locations[${locations.length}][hours]"
+                             maxlength="120" placeholder="06:00–23:00, çdo ditë">
+                    </div>
+                  </fieldset>
+                `
+                : ''}
             </div>
           </div>
 

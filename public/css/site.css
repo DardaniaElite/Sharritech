@@ -594,6 +594,40 @@ p { text-wrap: pretty; }
   transition: transform 520ms var(--ease);
 }
 .gallery-main .placeholder { color: var(--ink-300); }
+/* Photo navigation. The buttons sit over the photo, so they get a solid
+   backdrop: a bare icon on a white product shot disappears. */
+.gallery-nav {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  width: 44px; height: 44px; border-radius: 50%;
+  display: grid; place-items: center;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--ink-700);
+  box-shadow: var(--shadow-sm, 0 2px 8px rgb(15 23 42 / 12%));
+  transition: background var(--dur) var(--ease), transform var(--dur) var(--ease), border-color var(--dur) var(--ease);
+  z-index: 2;
+}
+.gallery-nav.prev { left: 12px; }
+.gallery-nav.next { right: 12px; }
+.gallery-nav:hover { background: #fff; border-color: var(--brand-500); color: var(--brand-600, var(--brand-500)); }
+.gallery-nav:active { transform: translateY(-50%) scale(0.94); }
+.gallery-nav:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; }
+
+.gallery-count {
+  position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+  padding: 4px 10px; border-radius: 999px;
+  background: rgb(15 23 42 / 72%); color: #fff;
+  font-size: 0.74rem; font-variant-numeric: tabular-nums; letter-spacing: 0.02em;
+  z-index: 2;
+}
+
+/* A quick fade when the photo changes, so the swap does not read as a jump. */
+.gallery-main img.is-changing { animation: gallery-swap 220ms var(--ease); }
+@keyframes gallery-swap {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
+
 .thumbs { display: flex; gap: 10px; flex-wrap: wrap; }
 .thumb {
   width: 74px; height: 74px; border-radius: var(--r-md);
@@ -603,6 +637,69 @@ p { text-wrap: pretty; }
 }
 .thumb img { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
 .thumb[aria-current='true'] { border-color: var(--brand-500); box-shadow: var(--ring); }
+.thumb:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; }
+
+/* The arrows are decorative when there is only one photo, and there is one
+   photo per product today; they are not rendered in that case at all. */
+
+/* Pickup summary on the product page: which branches have it and when they
+   are open. Sits under the call/WhatsApp buttons, which stay the primary
+   action. */
+.pickup {
+  margin-top: 18px; padding: 16px 18px;
+  border: 1px solid var(--line); border-radius: var(--r-lg);
+  background: var(--surface-2, #f8fafc);
+}
+.pickup-title {
+  display: flex; align-items: center; gap: 7px;
+  font-size: 0.78rem; font-weight: 650; letter-spacing: 0.02em;
+  color: var(--text-muted); text-transform: uppercase;
+  margin-bottom: 10px;
+}
+.pickup-list { display: grid; gap: 10px; margin: 0 0 10px; padding: 0; list-style: none; }
+.pickup-list li { font-size: 0.9rem; line-height: 1.45; }
+.pickup-list b { font-weight: 650; }
+
+/* ------------------------------------------------------------- store locations
+   Two branches today, so a plain two-column grid; it collapses to one column
+   well before the cards get too narrow to read. */
+/* "In stock only" toggle: an anchor styled as a chip, because it must work
+   without JavaScript and stay shareable as a URL. */
+.stock-toggle {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 13px; border-radius: 999px;
+  border: 1px solid var(--line); background: #fff;
+  color: var(--ink-600); font-size: 0.82rem; font-weight: 600;
+  text-decoration: none; white-space: nowrap;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.stock-toggle:hover { border-color: var(--brand-500); color: var(--brand-600); }
+.stock-toggle.active { background: var(--brand-500); border-color: var(--brand-500); color: #fff; }
+.stock-toggle:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; }
+
+.locations { margin-top: clamp(28px, 4vw, 44px); }
+.locations-title { font-size: clamp(1.15rem, 2vw, 1.4rem); margin: 0 0 16px; letter-spacing: -0.02em; }
+.locations-grid {
+  display: grid; gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+}
+.location {
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 20px; border: 1px solid var(--line); border-radius: var(--r-lg);
+  background: #fff;
+}
+.location-head { display: flex; gap: 12px; align-items: center; }
+.location-head b { display: block; font-size: 1rem; letter-spacing: -0.01em; }
+.location-list { display: grid; gap: 10px; margin: 0; }
+.location-list > div { display: grid; gap: 2px; }
+.location-list dt {
+  font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--text-muted); font-weight: 650;
+}
+.location-list dd { margin: 0; font-size: 0.92rem; line-height: 1.45; }
+.location-list dd a { color: var(--brand-600); text-decoration: none; }
+.location-list dd a:hover { text-decoration: underline; }
+.location-map { align-self: flex-start; }
 
 .detail-info h1 { font-size: clamp(1.4rem, 2.7vw, 2.05rem); letter-spacing: -0.03em; margin: 8px 0 12px; }
 .price-block { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 18px 0; }

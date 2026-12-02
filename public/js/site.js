@@ -82,19 +82,109 @@
     });
   }
 
-  /* ------------------------------------------------------ product gallery */
+  /* ------------------------------------------------------ product gallery
+     One photo per product today, but the shop will add more, so the controls
+     are real navigation: left/right arrows, swiping on touch, and the arrow
+     keys. Clicking the main image opens it full size. The counter tells the
+     visitor where they are, which matters once a product has several angles. */
   var gallery = document.querySelector('[data-gallery]');
   if (gallery) {
     var mainImage = gallery.querySelector('[data-gallery-image]');
-    gallery.querySelectorAll('[data-thumb]').forEach(function (thumb) {
+    var thumbs = Array.prototype.slice.call(gallery.querySelectorAll('[data-thumb]'));
+    var counter = gallery.querySelector('[data-gallery-count]');
+    var index = 0;
+
+    var show = function (next) {
+      if (!thumbs.length || !mainImage) return;
+      // Wrap, so the last photo's right arrow returns to the first.
+      index = ((next % thumbs.length) + thumbs.length) % thumbs.length;
+
+      var src = thumbs[index].getAttribute('data-thumb');
+      mainImage.src = src;
+      mainImage.srcset = '';
+
+      thumbs.forEach(function (thumb, i) {
+        var current = i === index;
+        thumb.setAttribute('aria-current', current ? 'true' : 'false');
+        thumb.setAttribute('aria-selected', current ? 'true' : 'false');
+        // Roving tabindex: the strip is one stop in the tab order, not N.
+        thumb.tabIndex = current ? 0 : -1;
+      });
+
+      if (counter) {
+        counter.textContent = index + 1 + ' / ' + thumbs.length;
+      }
+    };
+
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var crossfade = function () {
+      if (!mainImage || reduce) return;
+      mainImage.classList.remove('is-changing');
+      // Force a reflow so the animation restarts on a repeat press.
+      void mainImage.offsetWidth;
+      mainImage.classList.add('is-changing');
+    };
+
+    var go = function (next) {
+      crossfade();
+      show(next);
+    };
+
+    thumbs.forEach(function (thumb, i) {
       thumb.addEventListener('click', function () {
-        if (!mainImage) return;
-        mainImage.src = thumb.getAttribute('data-thumb');
-        gallery.querySelectorAll('[data-thumb]').forEach(function (other) {
-          other.setAttribute('aria-current', other === thumb ? 'true' : 'false');
-        });
+        go(i);
+        thumb.focus();
+      });
+      // Left/right inside the strip moves between photos.
+      thumb.addEventListener('keydown', function (event) {
+        if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+          event.preventDefault();
+          var step = event.key === 'ArrowRight' ? 1 : -1;
+          go(index + step);
+          if (thumbs[index]) thumbs[index].focus();
+        }
       });
     });
+
+    var prev = gallery.querySelector('[data-gallery-prev]');
+    var next = gallery.querySelector('[data-gallery-next]');
+    if (prev) prev.addEventListener('click', function () { go(index - 1); });
+    if (next) next.addEventListener('click', function () { go(index + 1); });
+
+    // Arrow keys anywhere in the gallery, as long as focus is not in a field.
+    gallery.addEventListener('keydown', function (event) {
+      if (event.target.matches('input, textarea, select')) return;
+      if (event.key === 'ArrowRight') { event.preventDefault(); go(index + 1); }
+      if (event.key === 'ArrowLeft') { event.preventDefault(); go(index - 1); }
+    });
+
+    // Swipe on touch. A short horizontal drag is a page turn; a vertical one
+    // is the visitor trying to scroll, so it is ignored.
+    var startX = 0;
+    var startY = 0;
+    var tracking = false;
+    var main = gallery.querySelector('[data-gallery-main]');
+    if (main && thumbs.length > 1) {
+      main.addEventListener('touchstart', function (event) {
+        if (event.touches.length !== 1) return;
+        startX = event.touches[0].clientX;
+        startY = event.touches[0].clientY;
+        tracking = true;
+      }, { passive: true });
+
+      main.addEventListener('touchend', function (event) {
+        if (!tracking) return;
+        tracking = false;
+        var touch = event.changedTouches[0];
+        var dx = touch.clientX - startX;
+        var dy = touch.clientY - startY;
+        if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy)) return;
+        go(index + (dx < 0 ? 1 : -1));
+      }, { passive: true });
+    }
+
+    // Start with exactly one thumbnail reachable by Tab.
+    show(0);
   }
 
   /* ------------------------------------------------- auto-submit selects */

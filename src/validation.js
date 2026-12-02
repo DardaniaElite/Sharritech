@@ -200,6 +200,32 @@ const settings = z.object({
   ),
   address: optionalText(200),
   hours: optionalText(120),
+  /* The shop has more than one location, and each needs its own address and
+     opening hours: a visitor deciding whether to drive over needs to know which
+     branch is open and where it is. `address` and `hours` above stay as the
+     short summary used in the footer and the homepage. */
+  locations: z.preprocess(
+    (value) => {
+      if (!Array.isArray(value)) return [];
+      return value
+        .filter((entry) => entry && typeof entry === 'object')
+        .slice(0, 6)
+        .map((entry) => ({
+          name: String(entry.name ?? '').slice(0, 80).trim(),
+          address: String(entry.address ?? '').slice(0, 200).trim(),
+          phone: String(entry.phone ?? '').slice(0, 40).trim(),
+          hours: String(entry.hours ?? '').slice(0, 120).trim(),
+        }));
+    },
+    z.array(
+      z.object({
+        name: z.string(),
+        address: z.string(),
+        phone: z.string(),
+        hours: z.string(),
+      })
+    )
+  ),
   instagram: optionalText(200),
   facebook: optionalText(200),
   aboutSq: optionalText(2000),

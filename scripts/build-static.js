@@ -146,6 +146,30 @@ function rewriteUrls(html, locale = 'sq') {
         .join(', ');
       return `srcset="${fixed}"`;
     })
+    /* A translated page must not claim a URL that only exists as a query
+       string. The app renders <link rel="canonical" href="...?lang=en">, which
+       is right on a server that reads ?lang=. On a static host it is wrong:
+       GitHub Pages ignores the query, so ".../produkte?lang=en" serves the
+       Albanian page, and search engines would drop the English page in favour
+       of a URL that never shows English. Point the canonical at the file that
+       was actually written, and declare the alternates as the sibling files
+       that really exist. */
+    /* Two cases, one outcome: the canonical must name a file that exists. A
+       translated page is rendered with ?lang=xx, which a static host ignores.
+       The Albanian page is rendered with a route canonical (".../produkte")
+       that only a router serves; Pages 404s it. */
+    .replace(
+      /<link rel="canonical" href="([^"]*?)"\s*\/?>/g,
+      (match, url) => {
+        const lang = /\?lang=([a-z]{2})$/.exec(url);
+        if (!lang && url.endsWith('.html')) return match;
+        const files = localeFiles(url.replace(/\?lang=[a-z]{2}$/, ''));
+        return (
+          `<link rel="canonical" href="${files[lang ? lang[1] : 'sq']}">` +
+          localeAlternates(files)
+        );
+      }
+    )
     /* A CSRF token protects a server-side POST. There is no server here, so the
        token validates nothing — and because it is random by design it would
        also make every build differ, which defeats reviewing the export. */
@@ -171,6 +195,37 @@ function staticNotice(locale) {
     de: 'Dies ist ein statischer Katalog: Das Formular kann nicht gesendet werden. Schreiben Sie an info@sharritech.com oder rufen Sie an.',
   };
   return escapeHtml(text[locale] || text.sq);
+}
+
+
+/**
+ * The three real files behind one page, keyed by locale.
+ *
+ * Input is the absolute canonical the app rendered, minus its ?lang= tail:
+ *
+ *   https://site/Sharritech/           -> index.html / index-en.html / index-de.html
+ *   https://site/Sharritech/produkte   -> produkte.html / produkte-en.html / ...
+ */
+function localeFiles(url) {
+  const base = url.endsWith('/') ? `${url}index` : url;
+  return {
+    sq: `${base}.html`,
+    en: `${base}-en.html`,
+    de: `${base}-de.html`,
+  };
+}
+
+/**
+ * hreflang alternates for the three files this export writes.
+ *
+ * Without these, three near-identical pages in different languages look like
+ * duplicate content. With them, each language is a distinct, indexable page.
+ */
+function localeAlternates(files) {
+  return ['sq', 'en', 'de']
+    .map((code) => `<link rel="alternate" hreflang="${code}" href="${files[code]}">`)
+    .concat(`<link rel="alternate" hreflang="x-default" href="${files.sq}">`)
+    .join('');
 }
 
 /** Minimal escaping for the few strings this script inserts. */
