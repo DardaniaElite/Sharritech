@@ -12,20 +12,49 @@ const db = require('../db');
 const csrf = require('../csrf');
 const pages = require('../views/pages');
 const { layout } = require('../views/layout');
-const { normalizeLocale, negotiate } = require('../i18n');
+const { normalizeLocale, DEFAULT_LOCALE } = require('../i18n');
 
 const router = express.Router();
 
 /* ------------------------------------------------------------- utilities */
 
-function resolveLocale(req) {
-  const explicit = req.query.lang || req.cookies?.['st_lang'];
-  if (explicit) return normalizeLocale(explicit);
-  return negotiate(req.headers['accept-language']);
+/**
+ * Which language to render.
+ *
+ * The shop is Albanian first: a visitor always lands in Albanian unless they
+ * pick another language, either with ?lang= or the stored cookie. The browser's
+ * Accept-Language header is deliberately *not* used — an English-language
+ * browser is not a request for an English shop, and it made a shop in Kosovo
+ * open in English for most visitors.
+ *
+ * The chosen language is stored in a cookie so it survives navigation.
+ */
+const LANG_COOKIE = 'st_lang';
+
+function resolveLocale(req, res) {
+  const explicit = req.query.lang;
+  if (explicit) {
+    const locale = normalizeLocale(explicit);
+    if (res) {
+      res.cookie(LANG_COOKIE, locale, {
+        maxAge: 365 * 24 * 60 * 60 * 1000,
+        httpOnly: false, // the page itself does not read it; kept simple for CDNs
+        sameSite: 'lax',
+        secure: config.session.secure,
+        path: '/',
+      });
+    }
+    return locale;
+  }
+
+  const stored = req.cookies?.[LANG_COOKIE];
+  if (stored) return normalizeLocale(stored);
+
+  return DEFAULT_LOCALE;
 }
 
-function pageContext(req, extra = {}) {
-  const locale = resolveLocale(req);
+function pageContext(req, extra = {}, res = null) {
+  const locale = resolveLocale(req, res);
   const settings = db.read().settings;
   const categories = store.listCategories();
   return {
@@ -40,7 +69,7 @@ function pageContext(req, extra = {}) {
 
 function sendPage(req, res, { status = 200, ...ctx }) {
   const { locale, settings, categories, user, title, description, body, jsonLd, noIndex, path } =
-    pageContext(req);
+    pageContext(req, {}, res);
   res.status(status).type('html').send(
     layout({
       locale,
