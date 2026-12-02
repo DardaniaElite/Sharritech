@@ -594,30 +594,39 @@ p { text-wrap: pretty; }
   transition: transform 520ms var(--ease);
 }
 .gallery-main .placeholder { color: var(--ink-300); }
-/* ------------------------------------------------------------ zoom magnifier
-   The lens is a fixed-size circle that shows the same photo at 3x, positioned
-   so the pixel under the cursor sits in the middle of the glass. It is built in
-   JS, so nothing here is needed until the visitor hovers. */
-.gallery-main[data-zoom] { cursor: none; }
-.gallery-main[data-zoom] img { cursor: none; }
-.gallery-main img[role='button'] { cursor: zoom-in; }
+/* -------------------------------------------------------------- zoom lens
+   Hover changes the cursor only; the magnifier icon is the whole affordance.
+   The lens itself exists only after a click, so an idle product grid costs
+   nothing but a CSS rule. */
+.gallery-main img { cursor: zoom-in; }
+/* While zoomed the cursor is the thing you pan with, so it must stay visible
+   and look like a handle rather than a magnifier. */
+.gallery-main[data-zoom='on'] img,
+.gallery-main[data-zoom='on'] { cursor: move; }
 
-.zoom-glass {
-  position: absolute;
-  width: 190px; height: 190px;
-  margin: -95px 0 0 -95px;   /* centre on the pointer */
+.zoom-lens {
+  position: absolute; top: 0; left: 0;
+  overflow: hidden;
   border-radius: 50%;
   border: 2px solid #fff;
   box-shadow: 0 10px 30px rgb(15 23 42 / 28%), 0 0 0 1px rgb(15 23 42 / 10%);
-  background-color: #fff;
-  background-repeat: no-repeat;
-  pointer-events: none;      /* the cursor stays over the photo, not the lens */
+  background: #fff;
+  pointer-events: none;   /* the cursor stays over the photo, not the lens */
   z-index: 3;
+  will-change: transform; /* it moves on every frame while panning */
 }
 
-/* While the lens is locked, the cursor returns so the glass can be moved with
-   the pointer held; the outline says the mode is different from hover. */
-.gallery-main[data-zoom='locked'] .zoom-glass { border-color: var(--brand-500); }
+/* The pane is the photo at 3x. Moving it with transform keeps the work on the
+   compositor: no layout, no repaint of a large image per pointer event. */
+.zoom-lens-pane {
+  position: absolute; top: 0; left: 0;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  will-change: transform;
+}
+
+/* Panning the glass is a drag on a phone, so the page must not scroll instead. */
+.gallery-main[data-zoom='on'] { touch-action: none; }
 
 .zoom-hint {
   position: absolute; right: 12px; bottom: 12px;
@@ -630,9 +639,9 @@ p { text-wrap: pretty; }
   z-index: 2;
   transition: opacity var(--dur) var(--ease);
 }
-.gallery-main[data-zoom='locked'] .zoom-hint { background: var(--brand-500); border-color: var(--brand-500); color: #fff; }
-/* No hover means no lens, so do not advertise one on touch devices. */
-@media (hover: none) { .zoom-hint { display: none; } }
+.gallery-main[data-zoom='on'] .zoom-hint {
+  background: var(--brand-500); border-color: var(--brand-500); color: #fff;
+}
 
 /* Photo navigation. The buttons sit over the photo, so they get a solid
    backdrop: a bare icon on a white product shot disappears. */

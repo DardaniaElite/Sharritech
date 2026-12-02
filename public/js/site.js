@@ -187,109 +187,171 @@
     show(0);
   }
 
-  /* ------------------------------------------------------ hover magnifier
-     Drag the cursor over the photo and it becomes a zoom lens: the glass
-     follows the pointer at 3x, and clicking locks it so the glass can be moved
-     around independently. Clicking again releases it. Labels follow whatever
-     mode the visitor is in, and none of it runs on touch (there is no hover to
-     magnify) or for reduced-motion preferences. */
+  /* ----------------------------------------------------------- zoom lens
+     Hovering the photo only changes the cursor: a magnifier icon says "you can
+     zoom here", and nothing else happens. The lens appears only after a click
+     (or a tap on a phone), and from then on moving the pointer pans the zoomed
+     view underneath it. Click again to leave.
+
+     Two things keep this cheap. Nothing is painted until the visitor clicks, so
+     merely moving the mouse across a product photo costs one CSS hover rule and
+     no JavaScript at all. Once zoom is on, pointer positions are coalesced into
+     a single requestAnimationFrame - a mouse can fire repositions at well over
+     100 Hz, and repainting a 3x image for each one is what made this stutter.
+     The lens and its contents move by transform, which the compositor can do
+     without touching layout or paint. */
   var zoomBox = document.querySelector('[data-gallery-main]');
   var zoomImg = zoomBox && zoomBox.querySelector('[data-gallery-image]');
-  var canHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-  var stillMode = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  if (zoomBox && zoomImg && canHover) {
-    var ZOOM = 3;          // magnification
-    var GLASS = 190;       // lens diameter in px
-    var glass = document.createElement('div');
-    glass.className = 'zoom-glass';
-    glass.setAttribute('aria-hidden', 'true');
-    glass.hidden = true;
-    zoomBox.appendChild(glass);
+  if (zoomBox && zoomImg) {
+    var ZOOM = 3;              // magnification
+    var lens = document.createElement('div');
+    lens.className = 'zoom-lens';
+    lens.setAttribute('aria-hidden', 'true');
+    lens.hidden = true;
 
-    // The lens shows the same file at 3x, positioned so the point under the
-    // cursor is the point at the centre of the glass.
-    var paint = function (x, y) {
-      var rect = zoomBox.getBoundingClientRect();
-      var px = (x - rect.left) / rect.width;
-      var py = (y - rect.top) / rect.height;
-      glass.style.backgroundImage = 'url("' + zoomImg.src + '")';
-      glass.style.backgroundSize = rect.width * ZOOM + 'px ' + rect.height * ZOOM + 'px';
-      glass.style.backgroundPosition =
-        -(px * rect.width * ZOOM - GLASS / 2) + 'px ' + -(py * rect.height * ZOOM - GLASS / 2) + 'px';
-      glass.style.left = x - rect.left + 'px';
-      glass.style.top = y - rect.top + 'px';
-    };
+    var pane = document.createElement('div');
+    pane.className = 'zoom-lens-pane';
+    lens.appendChild(pane);
+    zoomBox.appendChild(lens);
 
-    /* One visible hint, so the feature is discoverable: without it a visitor
-       has no reason to think the photo can be magnified at all. */
     var hint = zoomBox.querySelector('[data-zoom-hint]');
-    var setMode = function (mode) {
-      if (mode === 'idle') zoomBox.removeAttribute('data-zoom');
-      else zoomBox.setAttribute('data-zoom', mode);
+    var active = false;
+    var size = 0;          // lens diameter
+    var rect = null;       // cached photo box, remeasured on resize and scroll
+    var pending = null;    // latest pointer position, not yet drawn
+    var frame = 0;         // rAF handle: at most one scheduled at a time
+
+    var measure = function () {
+      rect = zoomBox.getBoundingClientRect();
+      size = Math.round(Math.max(120, Math.min(210, rect.width * 0.52)));
+      lens.style.width = size + 'px';
+      lens.style.height = size + 'px';
+      pane.style.width = Math.round(rect.width * ZOOM) + 'px';
+      pane.style.height = Math.round(rect.height * ZOOM) + 'px';
+      pane.style.backgroundImage = 'url("' + zoomImg.src + '")';
+    };
+
+    var draw = function () {
+      frame = 0;
+      if (!active || !pending || !rect) return;
+
+      // Keep the glass inside the photo so it never shows empty space.
+      var x = Math.min(Math.max(pending.x - rect.left, size / 2), rect.width - size / 2);
+      var y = Math.min(Math.max(pending.y - rect.top, size / 2), rect.height - size / 2);
+
+      lens.style.transform = 'translate3d(' + (x - size / 2) + 'px,' + (y - size / 2) + 'px,0)';
+
+      // The point under the pointer has to land in the middle of the glass.
+      var px = (x / rect.width) * rect.width * ZOOM - size / 2;
+      var py = (y / rect.height) * rect.height * ZOOM - size / 2;
+      var maxX = rect.width * ZOOM - size;
+      var maxY = rect.height * ZOOM - size;
+      pane.style.transform =
+        'translate3d(' + -Math.min(Math.max(px, 0), maxX) + 'px,' +
+        -Math.min(Math.max(py, 0), maxY) + 'px,0)';
+    };
+
+    var schedule = function () {
+      if (frame || !active || !pending) return;
+      frame = window.requestAnimationFrame(draw);
+    };
+
+    var setHint = function () {
       if (!hint) return;
-      hint.textContent = hint.getAttribute(mode === 'locked' ? 'data-label-unlock' : 'data-label-zoom');
+      hint.textContent = hint.getAttribute(active ? 'data-label-unlock' : 'data-label-zoom');
     };
 
-    var inside = function (event) {
-      return event.target === zoomImg || event.target === zoomBox;
+    var enter = function (x, y) {
+      measure();
+      active = true;
+      pending = { x: x, y: y };
+      lens.hidden = false;
+      zoomBox.setAttribute('data-zoom', 'on');
+      setHint();
+      draw();                    // first paint is immediate, not a frame late
     };
 
-    // Hover: lens tracks the cursor.
-    zoomBox.addEventListener('pointermove', function (event) {
-      if (zoomBox.getAttribute('data-zoom') === 'locked') return;
-      if (!inside(event)) { glass.hidden = true; zoomBox.removeAttribute('data-zoom'); return; }
-      glass.hidden = false;
-      paint(event.clientX, event.clientY);
-      zoomBox.setAttribute('data-zoom', 'hover');
-    });
-
-    zoomBox.addEventListener('pointerleave', function () {
-      if (zoomBox.getAttribute('data-zoom') !== 'locked') {
-        glass.hidden = true;
-        zoomBox.removeAttribute('data-zoom');
+    var exit = function () {
+      active = false;
+      pending = null;
+      lens.hidden = true;
+      zoomBox.removeAttribute('data-zoom');
+      setHint();
+      if (frame) {
+        window.cancelAnimationFrame(frame);
+        frame = 0;
       }
-    });
+    };
 
-    // Click: lock the glass in place, or release it.
+    /* Pointer moves do one of two very different things depending on mode.
+       Idle: nothing at all. Zoomed: queue a position and let rAF decide when to
+       spend it, so a burst of events collapses into one draw. */
+    zoomBox.addEventListener('pointermove', function (event) {
+      if (!active) return;
+      pending = { x: event.clientX, y: event.clientY };
+      schedule();
+    }, { passive: true });
+
+    /* On a phone a drag is the pan gesture, so the page must not scroll under
+       it. touch-action handles that natively; preventing the event would need a
+       blocking listener, which is exactly the cost we are avoiding. */
+
+    // A drag across the glass ends in a click on some browsers; that should not
+    // be mistaken for "tap again to close".
+    var touchStart = null;
+    var dragged = false;
+    zoomBox.addEventListener('pointerdown', function (event) {
+      touchStart = { x: event.clientX, y: event.clientY, touch: event.pointerType === 'touch' };
+      dragged = false;
+    }, { passive: true });
+    zoomBox.addEventListener('pointermove', function (event) {
+      if (!touchStart || !touchStart.touch || !active) return;
+      if (Math.abs(event.clientX - touchStart.x) > 12 || Math.abs(event.clientY - touchStart.y) > 12) {
+        dragged = true;
+      }
+    }, { passive: true });
+
     zoomBox.addEventListener('click', function (event) {
-      if (event.target.closest('button, a')) return;   // the arrows are not a zoom target
-      if (!inside(event)) return;
-      if (zoomBox.getAttribute('data-zoom') === 'locked') {
-        zoomBox.removeAttribute('data-zoom');
-        glass.hidden = true;
-        setMode('idle');
+      // The arrows and thumbnails are controls, not a zoom surface.
+      if (event.target.closest && event.target.closest('button, a')) return;
+      if (event.target !== zoomImg && event.target !== zoomBox) return;
+
+      if (active) {
+        if (dragged) { dragged = false; return; }
+        event.preventDefault();
+        exit();
         return;
       }
       event.preventDefault();
-      glass.hidden = false;
-      paint(event.clientX, event.clientY);
-      setMode('locked');
+      enter(event.clientX, event.clientY);
     });
 
-    // Keyboard: Enter or Space toggles the same lock, on the photo itself.
-    /* Keyboard parity: the photo itself is the control, so Enter and Space do
-       what a click does for everyone else. */
+    // Zoom is a real mode, so it has to be reachable without a pointer at all.
     zoomImg.setAttribute('tabindex', '0');
     zoomImg.setAttribute('role', 'button');
-    setMode('idle');
+    setHint();
 
     zoomImg.addEventListener('keydown', function (event) {
       if (event.key !== 'Enter' && event.key !== ' ') return;
       event.preventDefault();
-      var rect = zoomBox.getBoundingClientRect();
-      if (zoomBox.getAttribute('data-zoom') === 'locked') {
-        zoomBox.removeAttribute('data-zoom');
-        glass.hidden = true;
-        setMode('idle');
-      } else {
-        glass.hidden = false;
-        paint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-        setMode('locked');
+      if (active) {
+        exit();
+        return;
       }
+      measure();
+      enter(rect.left + rect.width / 2, rect.top + rect.height / 2);
     });
 
-    if (stillMode) zoomBox.setAttribute('data-zoom-still', '');
+    // Leaving the photo keeps the zoom on, but the cached box is stale after a
+    // scroll or resize, so re-measure when either happens while zoomed.
+    var refresh = function () {
+      if (!active) return;
+      measure();
+      schedule();
+    };
+    window.addEventListener('resize', refresh, { passive: true });
+    window.addEventListener('scroll', refresh, { passive: true });
   }
 
   /* ------------------------------------------------- auto-submit selects */
@@ -439,6 +501,11 @@
       }
 
       media.addEventListener('pointermove', function (event) {
+        /* The tilt and the zoom lens are two different readings of the same
+           gesture, and running both at once warps the photo underneath the
+           glass while it pans. Zoom wins: once the visitor has clicked to
+           magnify, the pointer is steering the lens, not tilting the card. */
+        if (media.hasAttribute('data-zoom')) return;
         if (frame) return;
         frame = window.requestAnimationFrame(function () {
           frame = 0;
@@ -447,6 +514,7 @@
       });
 
       media.addEventListener('pointerleave', function () {
+        if (media.hasAttribute('data-zoom')) return;
         if (frame) {
           window.cancelAnimationFrame(frame);
           frame = 0;

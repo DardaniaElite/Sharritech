@@ -322,17 +322,56 @@ describe('photo quality and zoom', () => {
     assert.match(html, /data-label-zoom="Zmadho"/);
   });
 
-  test('the zoom is skipped where hovering does not exist', () => {
-    /* A lens that cannot be moved is decoration that gets in the way. */
+  test('the zoom is available on phones too', () => {
+    /* It used to be gated behind "(hover: hover) and (pointer: fine)", which
+       switched it off on every phone. A phone has no hover, so the cursor is
+       simply never seen there - but tapping to zoom is exactly what a shopper
+       on a phone wants. */
     const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
-    assert.match(js, /\(hover: hover\) and \(pointer: fine\)/);
+    const zoom = js.slice(js.indexOf('zoom lens'), js.indexOf('auto-submit selects'));
+    assert.doesNotMatch(zoom, /hover: hover/, 'the zoom is hidden from touch again');
   });
 
-  test('the zoom lens magnifies and can be locked, per the interaction spec', () => {
+  test('hovering changes the cursor but does not zoom', () => {
+    /* The whole point: the lens must not appear until the visitor clicks.
+       Hover that paints a lens is the behaviour this was reported for. */
     const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
-    assert.match(js, /var ZOOM = \d+/, 'no magnification factor');
-    assert.match(js, /data-zoom.*locked|'locked'/, 'no locked mode');
-    assert.match(js, /pointermove/, 'the lens does not follow the pointer');
-    assert.match(js, /keydown/, 'no keyboard route to the same thing');
+    const zoom = js.slice(js.indexOf('zoom lens'), js.indexOf('auto-submit selects'));
+    const move = zoom.slice(zoom.indexOf("addEventListener('pointermove'"), zoom.indexOf('pointerdown'));
+    assert.match(move, /if \(!active\) return;/, 'pointermove does work while not zoomed');
+    const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'site.css'), 'utf8');
+    assert.match(css, /gallery-main img \{ cursor: zoom-in; \}/, 'no zoom cursor on hover');
+  });
+
+  test('pointer moves are coalesced into one frame instead of one per event', () => {
+    /* A mouse reports at 500 Hz and up; drawing per event is what made this
+       stutter. One rAF in flight at a time is the fix, so it must be pinned. */
+    const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
+    const zoom = js.slice(js.indexOf('zoom lens'), js.indexOf('auto-submit selects'));
+    assert.match(zoom, /requestAnimationFrame/, 'no frame scheduling');
+    assert.match(zoom, /if \(frame \|\| !active \|\| !pending\) return;/, 'more than one frame can be queued');
+    assert.match(zoom, /\{ passive: true \}/, 'listeners block scrolling');
+  });
+
+  test('the lens pans by transform, not by relayout', () => {
+    const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
+    const zoom = js.slice(js.indexOf('zoom lens'), js.indexOf('auto-submit selects'));
+    assert.match(zoom, /translate3d/, 'the lens moves without a compositor hint');
+    assert.doesNotMatch(zoom, /glass\.style\.backgroundPosition/, 'still repositioning by background');
+  });
+
+  test('the zoom lens magnifies and toggles, per the interaction spec', () => {
+    const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
+    const zoom = js.slice(js.indexOf('zoom lens'), js.indexOf('auto-submit selects'));
+    assert.match(zoom, /var ZOOM = \d+/, 'no magnification factor');
+    assert.match(zoom, /data-zoom', 'on'/, 'no zoom-on state');
+    assert.match(zoom, /keydown/, 'no keyboard route to the same thing');
+  });
+
+  test('the card tilt stands down while the lens is in use', () => {
+    /* Two features reading the same pointer gesture at once made the photo
+       warp under the glass. */
+    const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
+    assert.match(js, /if \(media\.hasAttribute\('data-zoom'\)\) return;/, 'the tilt runs during zoom');
   });
 });
