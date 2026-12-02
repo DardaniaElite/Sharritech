@@ -212,6 +212,12 @@ function productDetail({ locale, settings, product, related, categories }) {
   const waText = `${name} — ${price || ''}`;
   const wa = isDialable(settings.whatsapp) ? waHref(settings.whatsapp, waText) : '';
 
+  // A buyer looking at a product wants to know they can collect it, and from
+  // where. Only branches that name a place are worth listing.
+  const pickupLocations = (Array.isArray(settings.locations) ? settings.locations : []).filter(
+    (loc) => loc && (loc.name || loc.address)
+  );
+
   const stockText =
     product.stock === 'out'
       ? t(locale, 'common.outOfStock')
@@ -226,19 +232,33 @@ function productDetail({ locale, settings, product, related, categories }) {
       ${raw('</div>')}
 
       <div class="detail">
-        <div class="gallery" data-gallery>
+        <div class="gallery" data-gallery data-count="${product.images.length}">
           <div class="gallery-main" data-gallery-main>
             ${product.images.length
               ? html`<img src="${product.images[0]}" alt="${name}" width="700" height="700"
                           fetchpriority="high" decoding="async" data-gallery-image>`
               : html`<span class="placeholder">${raw(icon('image', { size: 64, stroke: 1.1 }))}</span>`}
+            ${product.images.length > 1
+              ? html`
+                <button type="button" class="gallery-nav prev" data-gallery-prev
+                        aria-label="${t(locale, 'gallery.prev')}">
+                  ${raw(icon('arrowLeft', { size: 22 }))}
+                </button>
+                <button type="button" class="gallery-nav next" data-gallery-next
+                        aria-label="${t(locale, 'gallery.next')}">
+                  ${raw(icon('arrowRight', { size: 22 }))}
+                </button>
+                <span class="gallery-count" data-gallery-count aria-hidden="true">1 / ${product.images.length}</span>
+              `
+              : ''}
           </div>
           ${product.images.length > 1
             ? html`
-              <div class="thumbs">
+              <div class="thumbs" role="tablist" aria-label="${name}">
                 ${product.images.map(
                   (src, index) => html`
                     <button type="button" class="thumb" data-thumb="${src}"
+                            role="tab" aria-selected="${index === 0 ? 'true' : 'false'}"
                             aria-current="${index === 0 ? 'true' : 'false'}"
                             aria-label="${name} — ${t(locale, 'common.image')} ${index + 1}">
                       <img src="${thumbFor(src)}" alt="" width="96" height="96"
@@ -284,6 +304,25 @@ function productDetail({ locale, settings, product, related, categories }) {
               : ''}
             ${wa ? html`<a class="btn btn-lg btn-ghost" href="${wa}" target="_blank" rel="noopener noreferrer">${raw(icon('whatsapp', { size: 18 }))} ${t(locale, 'common.whatsapp')}</a>` : ''}
           </div>
+
+          ${pickupLocations.length
+            ? html`
+              <div class="pickup">
+                <div class="pickup-title">${raw(icon('pin', { size: 15 }))} ${t(locale, 'product.pickup')}</div>
+                <ul class="pickup-list">
+                  ${pickupLocations.map(
+                    (loc) => html`
+                      <li>
+                        <b>${loc.name}</b>
+                        ${loc.address ? html`<span class="muted"> — ${loc.address}</span>` : ''}
+                        ${loc.hours ? html`<div class="tiny muted">${t(locale, 'contact.hours')}: ${loc.hours}</div>` : ''}
+                      </li>
+                    `
+                  )}
+                </ul>
+                <a class="link" href="/kontakt${suffix}">${t(locale, 'product.allStores')} ${raw(icon('arrowRight', { size: 14 }))}</a>
+              </div>`
+            : ''}
 
           ${product.specs.length || product.barcode
             ? html`
@@ -336,6 +375,11 @@ function contact({ locale, settings, sent, error, values = {} }) {
      was wrong, which is how people give up and phone instead. Textarea content
      is escaped by the template like any other value. */
   const kept = (field) => String(values[field] || '');
+  // Only locations that name a place are worth showing; an empty row added in
+  // the admin panel must not render an empty card.
+  const locations = (Array.isArray(settings.locations) ? settings.locations : []).filter(
+    (loc) => loc && (loc.name || loc.address)
+  );
   const suffix = c.langSuffix(locale);
   return html`
     ${c.pageHead({
@@ -427,6 +471,50 @@ function contact({ locale, settings, sent, error, values = {} }) {
                 </div>`
               : ''}
           </div>
+
+          ${locations.length
+            ? html`
+              <div class="locations">
+                <h2 class="locations-title">${t(locale, 'contact.locations')}</h2>
+                <div class="locations-grid">
+                  ${locations.map(
+                    (loc, i) => html`
+                      <article class="location">
+                        <div class="location-head">
+                          <span class="ic-tile">${raw(icon('pin', { size: 18 }))}</span>
+                          <div>
+                            <b>${loc.name}</b>
+                            <div class="tiny muted">${t(locale, 'contact.location')} ${i + 1}</div>
+                          </div>
+                        </div>
+                        <dl class="location-list">
+                          ${loc.address
+                            ? html`<div><dt>${t(locale, 'contact.address')}</dt><dd>${loc.address}</dd></div>`
+                            : ''}
+                          ${loc.phone
+                            ? html`<div><dt>${t(locale, 'contact.phone')}</dt>
+                                <dd><a href="${telHref(loc.phone)}">${loc.phone}</a></dd></div>`
+                            : ''}
+                          ${loc.hours
+                            ? html`<div><dt>${t(locale, 'contact.hours')}</dt><dd>${loc.hours}</dd></div>`
+                            : ''}
+                        </dl>
+                        ${loc.address
+                          ? html`
+                            <a class="btn btn-ghost location-map"
+                               href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                                 `${loc.name} ${loc.address}`
+                               )}"
+                               target="_blank" rel="noopener noreferrer">
+                              ${raw(icon('pin', { size: 15 }))} ${t(locale, 'contact.directions')}
+                            </a>`
+                          : ''}
+                      </article>
+                    `
+                  )}
+                </div>
+              </div>`
+            : ''}
         </div>
       </div>
     </section>

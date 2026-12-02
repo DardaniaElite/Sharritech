@@ -1,0 +1,253 @@
+'use strict';
+
+/**
+ * Product gallery navigation and multi-branch store locations.
+ *
+ * Both were built against defects that were reproduced first:
+ *   - the gallery only rendered arrows for products with more than one photo,
+ *     but nothing in the export ever had more than one, because the legacy
+ *     importer hardcoded `images: [image]` and dropped every extra angle
+ *   - the settings form posted `locations[0][name]`, but the body parser ran
+ *     with `extended: false`, so those arrived as one literal key and the list
+ *     saved as empty — a settings save silently wiped every branch
+ */
+
+const { test, describe, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sharritech-gallery-'));
+process.env.DATA_DIR = dir;
+process.env.UPLOAD_DIR = path.join(dir, 'uploads');
+process.env.NODE_ENV = 'test';
+/* ensureSeedAdmin() reads these. Without them the suite would try to log in
+   with the production password and get a 401. */
+process.env.ADMIN_USER = 'admin';
+process.env.ADMIN_PASSWORD = 'TestAdmin12345';
+process.env.RATE_LIMIT = 'false';
+process.env.LOG_LEVEL = 'silent';
+
+const { createApp } = require('../src/app');
+const store = require('../src/store');
+const db = require('../src/db');
+const { Client, csrfFrom } = require('./helpers');
+
+let server;
+let base;
+
+before(async () => {
+  await store.ensureSeedAdmin();
+  fs.mkdirSync(process.env.UPLOAD_DIR, { recursive: true });
+  // Real files, so thumbFor() takes its real branch instead of falling back.
+  for (const name of ['a', 'b', 'c']) {
+    fs.writeFileSync(path.join(process.env.UPLOAD_DIR, `${name}.webp`), Buffer.alloc(8));
+    fs.writeFileSync(path.join(process.env.UPLOAD_DIR, `${name}-t.webp`), Buffer.alloc(8));
+  }
+
+  const category = await store.createCategory(
+    { name: 'Frigoriferë', slug: 'frigorifer', description: 'Ftohtësi' },
+    'test'
+  );
+  const common = {
+    categoryId: category.id,
+    price: 199,
+    stock: 'in',
+    visible: true,
+    hidden: false,
+    currency: 'EUR',
+  };
+
+  await db.mutate((s) => {
+    s.products.push(
+      { ...common, id: 'prd_multi', slug: 'multi-foto', name: 'Frizider me tre foto',
+        images: ['/uploads/a.webp', '/uploads/b.webp', '/uploads/c.webp'], specs: [] },
+      { ...common, id: 'prd_single', slug: 'nje-foto', name: 'Televizor një foto',
+        images: ['/uploads/a.webp'], specs: [] }
+    );
+    s.settings.locations = [
+      { name: 'Nazmi Gashi', address: 'Drenas, Komoran 13050', phone: '+383 45 589 330', hours: '06:00–23:00' },
+      { name: 'Drenas M9', address: 'Rr. M9, Komoran, Drenas 13000', phone: '+383 45 589 330', hours: '06:00–23:00' },
+    ];
+    s.settings.phone = '+383 45 589 330';
+  });
+
+  const app = createApp();
+  server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(() => {
+  server.close();
+});
+
+const get = (url) => fetch(base + url).then(async (r) => ({ status: r.status, html: await r.text() }));
+
+describe('product gallery', () => {
+  test('a product with several photos gets arrows, a counter and thumbnails', async () => {
+    const { status, html } = await get('/produkt/multi-foto');
+    assert.equal(status, 200);
+
+    assert.match(html, /data-gallery-prev/, 'no previous arrow');
+    assert.match(html, /data-gallery-next/, 'no next arrow');
+    assert.match(html, /data-gallery-count/, 'no photo counter');
+    assert.match(html, />1 \/ 3</, 'counter does not start at the first photo');
+    assert.equal((html.match(/class="thumb"/g) || []).length, 3);
+  });
+
+  test('the arrows are labelled in the page language', async () => {
+    const sq = await get('/produkt/multi-foto');
+    assert.match(sq.html, /aria-label="Foto e mëparshme"/);
+    assert.match(sq.html, /aria-label="Foto tjetër"/);
+
+    const en = await get('/produkt/multi-foto?lang=en');
+    assert.match(en.html, /aria-label="Previous photo"/);
+    assert.match(en.html, /aria-label="Next photo"/);
+
+    const de = await get('/produkt/multi-foto?lang=de');
+    assert.match(de.html, /aria-label="Vorheriges Foto"/);
+  });
+
+  test('a single-photo product renders no arrows or counter', async () => {
+    /* All 235 real products are in this state today, so this is the common
+       case: an arrow that cannot go anywhere would be a broken control. */
+    const { html } = await get('/produkt/nje-foto');
+    assert.doesNotMatch(html, /data-gallery-prev/);
+    assert.doesNotMatch(html, /data-gallery-next/);
+    assert.doesNotMatch(html, /data-gallery-count/);
+    assert.match(html, /data-gallery-image/, 'the photo itself must still render');
+  });
+
+  test('only one thumbnail is in the tab order at a time', async () => {
+    /* The strip is one stop for keyboard users, not three. */
+    const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
+    assert.match(js, /thumb\.tabIndex = current \? 0 : -1/);
+  });
+
+  test('the gallery script wires arrows, keys and swipe', async () => {
+    const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
+    assert.match(js, /data-gallery-prev/, 'no arrow wiring');
+    assert.match(js, /data-gallery-next/, 'no arrow wiring');
+    assert.match(js, /ArrowRight/, 'keyboard arrow keys not handled');
+    assert.match(js, /touchstart/, 'swipe not handled');
+  });
+});
+
+describe('store locations', () => {
+  test('every branch is listed on the contact page with its own details', async () => {
+    const { html } = await get('/kontakt');
+    const cards = [...html.matchAll(/<article class="location">([\s\S]*?)<\/article>/g)].map((m) => m[1]);
+    assert.equal(cards.length, 2, 'expected both branches');
+
+    assert.match(cards[0], /Nazmi Gashi/);
+    assert.match(cards[0], /Drenas, Komoran 13050/);
+    assert.match(cards[1], /Drenas M9/);
+    assert.match(cards[1], /Rr\. M9, Komoran, Drenas 13000/);
+
+    for (const card of cards) {
+      assert.match(card, /href="tel:\+38345589330"/, 'branch phone is not dialable');
+      assert.match(card, /06:00–23:00/, 'branch hours missing');
+      /* The template escapes attributes, but `&` here is already a literal
+         separator rather than an entity, so accept either spelling. */
+      assert.match(card, /href="https:\/\/www\.google\.com\/maps\/search\/\?api=1(?:&amp;|&)query=/, 'no map link');
+    }
+  });
+
+  test('the branches are localised, not hardcoded Albanian', async () => {
+    const en = await get('/kontakt?lang=en');
+    assert.match(en.html, /Our stores/);
+
+    const de = await get('/kontakt?lang=de');
+    assert.match(de.html, /Unsere Filialen/);
+  });
+
+  test('a product page shows where it can be collected', async () => {
+    const { html } = await get('/produkt/multi-foto');
+    assert.match(html, /class="pickup"/);
+    assert.match(html, /Nazmi Gashi/);
+    assert.match(html, /Drenas M9/);
+  });
+
+  test('an empty branch row is not rendered as a blank card', async () => {
+    await db.mutate((s) => {
+      s.settings.locations = [
+        { name: '', address: '', phone: '', hours: '' },
+        { name: 'Nazmi Gashi', address: 'Komoran 13050', phone: '', hours: '' },
+      ];
+    });
+    const { html } = await get('/kontakt');
+    assert.equal((html.match(/<article class="location">/g) || []).length, 1);
+    assert.match(html, /Nazmi Gashi/);
+
+    // restore for any later test
+    await db.mutate((s) => {
+      s.settings.locations = [
+        { name: 'Nazmi Gashi', address: 'Drenas, Komoran 13050', phone: '+383 45 589 330', hours: '06:00–23:00' },
+        { name: 'Drenas M9', address: 'Rr. M9, Komoran, Drenas 13000', phone: '+383 45 589 330', hours: '06:00–23:00' },
+      ];
+    });
+  });
+});
+
+describe('saving locations from the admin panel', () => {
+  test('the form posts brackets, and the parser understands them', async () => {
+    /* The defect was a mismatch between these two: the view wrote
+       locations[0][name] while express.urlencoded ran with extended:false, so
+       the array never existed and a save wiped the list. */
+    const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'app.js'), 'utf8');
+    assert.match(
+      app,
+      /urlencoded\(\{\s*extended:\s*true/,
+      'extended:true is required for locations[n][field] to parse'
+    );
+
+    const client = new Client(base);
+    const loginPage = await client.get('/admin/login');
+    const loggedIn = await client.post('/admin/login', {
+      _csrf: csrfFrom(loginPage.text),
+      username: 'admin',
+      password: 'TestAdmin12345',
+    });
+    assert.equal(loggedIn.status, 303, 'login failed');
+
+    const settingsPage = await client.get('/admin/cilesimet');
+    assert.equal(settingsPage.status, 200);
+    assert.match(settingsPage.text, /name="locations\[0\]\[name\]"/, 'editor not rendered');
+
+    const saved = await client.post('/admin/cilesimet', {
+      _csrf: csrfFrom(settingsPage.text),
+      brandName: 'SharriTech',
+      phone: '+383 45 589 330',
+      'locations[0][name]': 'Nazmi Gashi',
+      'locations[0][address]': 'Drenas, Komoran 13050',
+      'locations[0][phone]': '+383 45 589 330',
+      'locations[0][hours]': '06:00–23:00',
+      'locations[1][name]': 'Drenas M9',
+      'locations[1][address]': 'Rr. M9, Komoran, Drenas 13000',
+      'locations[1][phone]': '+383 45 589 330',
+      'locations[1][hours]': '06:00–23:00',
+    });
+    assert.equal(saved.status, 303);
+
+    const stored = db.read().settings.locations;
+    assert.equal(stored.length, 2, `a save wiped the branches: ${JSON.stringify(stored)}`);
+    assert.equal(stored[0].name, 'Nazmi Gashi');
+    assert.equal(stored[1].name, 'Drenas M9');
+  });
+
+  test('the store drops an empty row instead of storing a blank branch', async () => {
+    const store = require('../src/store');
+    await store.updateSettings(
+      {
+        locations: [
+          { name: 'Nazmi Gashi', address: 'Komoran 13050', phone: '', hours: '' },
+          { name: '', address: '', phone: '', hours: '' },
+        ],
+      },
+      'admin'
+    );
+    assert.equal(db.read().settings.locations.length, 1);
+  });
+});

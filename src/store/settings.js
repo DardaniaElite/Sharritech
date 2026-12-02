@@ -60,6 +60,19 @@ async function updateSettings(payload, actor) {
       aboutSq: (v) => security.cleanMultiline(v, 2000),
       aboutEn: (v) => security.cleanMultiline(v, 2000),
       aboutDe: (v) => security.cleanMultiline(v, 2000),
+      /* Each branch is cleaned field by field: these strings are rendered into
+         the public contact page, so they get the same treatment as any other
+         visitor-facing text, and an empty row is dropped rather than stored. */
+      locations: (v) =>
+        (Array.isArray(v) ? v : [])
+          .map((loc) => ({
+            name: security.cleanText(loc && loc.name, 80),
+            address: security.cleanText(loc && loc.address, 200),
+            phone: security.cleanText(loc && loc.phone, 40),
+            hours: security.cleanText(loc && loc.hours, 120),
+          }))
+          .filter((loc) => loc.name || loc.address)
+          .slice(0, 6),
     };
     for (const [key, clean] of Object.entries(fields)) {
       if (payload[key] !== undefined) s.settings[key] = clean(payload[key]);
