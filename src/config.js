@@ -45,6 +45,14 @@ const config = {
     ttlMs: int(process.env.SESSION_TTL_HOURS, 24 * 7) * 60 * 60 * 1000,
     cookieName: process.env.SESSION_COOKIE || 'sharritech_sid',
     secure: bool(process.env.COOKIE_SECURE, IS_PROD),
+    /* Remembers this browser so a known device skips the challenge. Separate
+       from the session cookie on purpose: signing out must not make the shop
+       forget the device, or every sign-in would ask for a code again. */
+    deviceCookieName: process.env.DEVICE_COOKIE || 'sharritech_dev',
+    deviceTtlMs: int(process.env.DEVICE_TTL_DAYS, 180) * 24 * 60 * 60 * 1000,
+    /* Holds a half-authenticated login between the password step and the code
+       step. Ten minutes, and it carries no identity of its own. */
+    challengeCookieName: process.env.CHALLENGE_COOKIE || 'sharritech_chl',
   },
 
   admin: {

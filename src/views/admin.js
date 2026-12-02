@@ -18,6 +18,7 @@ const NAV = [
   { href: '/admin/porosite', icon: 'cart', label: 'Porositë', key: 'orders' },
   { href: '/admin/mesazhet', icon: 'inbox', label: 'Mesazhet', key: 'messages' },
   { href: '/admin/cilesimet', icon: 'cog', label: 'Cilësimet', key: 'settings' },
+  { href: '/admin/siguria', icon: 'shield', label: 'Siguria', key: 'security' },
   { href: '/admin/llogaria', icon: 'user', label: 'Llogaria', key: 'account' },
 ];
 
@@ -788,6 +789,258 @@ function localeBadge(locale) {
   return html`<span class="tag ${info.cls}" title="Gjuha e vizitorit: ${info.label}">${info.flag} ${info.label}</span>`;
 }
 
+/* ------------------------------------------------------------- security */
+
+/**
+ * Two-factor enrolment and remembered devices.
+ *
+ * The QR is an <img> pointing at a data URI rather than an inline SVG, and it is
+ * generated here with no dependency: a real QR encoder is a lot of code, so the
+ * page offers the setup key and the otpauth link instead, which every
+ * authenticator app accepts by paste. The key is the same 32 characters the QR
+ * would carry.
+ */
+function securityPage({
+  user, stats, flash, enabled, enrolledAt, secret, otpauth,
+  recoveryCodes = null, recoveryLeft = 0, devices = [], currentDeviceId = '',
+  pending = [],
+}) {
+  return adminLayout({
+    title: 'Siguria',
+    active: 'security',
+    user,
+    stats,
+    flash,
+    body: html`
+      ${recoveryCodes
+        ? html`
+          <div class="card-box">
+            <div class="card-box-head"><h2>Kodet e rezervës</h2></div>
+            <div class="card-box-body">
+              <p class="small">
+                Ruajini <b>tani</b>. Secili kod punon një herë vetëm, dhe nuk do t'i shihni më —
+                ne mbajmë vetëm gjurmë të kriptuar.
+              </p>
+              <div class="recovery-grid">
+                ${recoveryCodes.map((code) => html`<code>${code}</code>`)}
+              </div>
+              <p class="tiny muted mt-10">
+                Pa këto, humbja e telefonit do të thotë humbja e hyrjes në admin.
+              </p>
+            </div>
+          </div>`
+        : ''}
+
+      <div class="card-box">
+        <div class="card-box-head">
+          <h2>Verifikimi me dy hapa (2FA)</h2>
+          ${enabled ? html`<span class="tag tag-ok">Aktiv</span>` : html`<span class="tag tag-err">Jo aktiv</span>`}
+        </div>
+        <div class="card-box-body">
+          ${enabled
+            ? html`
+              <p class="small">
+                Aktiv më ${String(enrolledAt).slice(0, 10)}.
+                Ju mbeten <b>${recoveryLeft}</b> kode rezerve.
+              </p>
+              <p class="small muted">
+                Hyrja tashmë kërkon fjalëkalim <b>dhe</b> një kod nga aplikacioni. Pajisjet e
+                besuara nuk e kërkojnë kodin sa herë, por fjalëkalimin e kërkojnë gjithmonë.
+              </p>
+              <form method="post" action="/admin/siguria/caktivizo" class="mt-14">
+                <label class="field">
+                  <span>Fjalëkalimi aktual</span>
+                  <input class="input" type="password" name="password" required autocomplete="current-password">
+                </label>
+                <button class="btn btn-ghost" type="submit">Çaktivizo 2FA</button>
+              </form>`
+            : html`
+              <p class="small">
+                Kjo është mbrojtja më e rëndësishme e kontrollit të adminit. Edhe nëse dikush e
+                mëson fjalëkalimin, nuk hyn dot pa kodin.
+              </p>
+              <ol class="steps">
+                <li>Instaloni <b>Google Authenticator</b>, <b>Authy</b> ose <b>1Password</b>.</li>
+                <li>Shtoni një llogari dhe zgjidhni "shkruaj çelësin" (jo skanim).</li>
+                <li>
+                  Çelësi: <code class="setup-key">${secret}</code>
+                </li>
+                <li>Shkruani 6 shifrat që tregon aplikacioni.</li>
+              </ol>
+              ${otpauth
+                ? html`<p class="tiny muted">Ose, nëse aplikacioni e hap vetë, kyçni këtë lidhje:<br>
+                    <code class="setup-url">${otpauth}</code></p>`
+                : ''}
+              <form method="post" action="/admin/siguria/aktivizo" class="mt-14">
+                <label class="field">
+                  <span>Kodi 6-shifror</span>
+                  <input class="input" type="text" name="code" inputmode="numeric"
+                         pattern="[0-9]*" maxlength="6" placeholder="123456" required>
+                </label>
+                <button class="btn" type="submit">Aktivizo 2FA</button>
+              </form>`}
+        </div>
+      </div>
+
+      ${pending.length
+        ? html`
+          <div class="card-box">
+            <div class="card-box-head">
+              <h2>Pajisje në pritje</h2>
+              <span class="tag tag-warn">${pending.length}</span>
+            </div>
+            <div class="card-box-body">
+              <p class="small">
+                Këto pajisje kanë dhënë fjalëkalimin e saktë dhe presin aprovimin tuaj.
+                Aprovojini vetëm nëse i njihni — kjo është pika ku një fjalëkalim i vjedhur
+                ndalet.
+              </p>
+              <table class="table mt-14">
+                <thead><tr><th>Pajisja</th><th>Kërkuar</th><th></th></tr></thead>
+                <tbody>
+                  ${pending.map(
+                    (item) => html`
+                      <tr>
+                        <td>
+                          ${item.label}
+                          <div class="tiny muted">${item.ip || 'pa IP'}</div>
+                        </td>
+                        <td class="small muted">
+                          ${String(item.requestedAt || '').slice(0, 16).replace('T', ' ')}
+                        </td>
+                        <td class="ta-right">
+                          <form method="post" action="/admin/siguria/pritje/${item.id}">
+                            <button class="btn btn-sm btn-brand" type="submit">Aprovo</button>
+                          </form>
+                        </td>
+                      </tr>`
+                  )}
+                </tbody>
+              </table>
+              <p class="tiny muted mt-10">
+                Kërkesa skadon vetë pas 10 minutash, dhe mund të aprovohet vetëm një herë.
+              </p>
+            </div>
+          </div>`
+        : ''}
+
+      <div class="card-box">
+        <div class="card-box-head"><h2>Pajisjet e besuara</h2></div>
+        <div class="card-box-body">
+          <p class="small muted">
+            Pajisja e parë që hyn aprovohet vetë. Çdo pajisje e re kërkon kod, dhe mbetet e
+            besuar derisa ta hiqni nga kjo listë.
+          </p>
+          ${devices.length
+            ? html`<table class="table mt-14">
+                <thead>
+                  <tr><th>Pajisja</th><th>Herë e fundit</th><th></th></tr>
+                </thead>
+                <tbody>
+                  ${devices.map(
+                    (device) => html`
+                      <tr>
+                        <td>
+                          ${device.label || 'Browser'}
+                          ${device.id === currentDeviceId ? html`<span class="tag tag-brand">kjo pajisje</span>` : ''}
+                          ${device.revokedAt ? html`<span class="tag tag-err">e hequr</span>` : ''}
+                        </td>
+                        <td class="small muted">${String(device.lastSeenAt || device.createdAt || '').slice(0, 16).replace('T', ' ')}</td>
+                        <td class="ta-right">
+                          ${device.revokedAt
+                            ? ''
+                            : html`<form method="post" action="/admin/siguria/pajisjet/${device.id}">
+                                <input class="input input-sm" type="password" name="password"
+                                       placeholder="Fjalëkalimi" required style="max-width:150px">
+                                <button class="btn btn-sm btn-ghost" type="submit">Hiq</button>
+                              </form>`}
+                        </td>
+                      </tr>`
+                  )}
+                </tbody>
+              </table>`
+            : html`<p class="muted mt-10">Asnjë pajisje e besuar ende.</p>`}
+        </div>
+      </div>
+    `,
+  });
+}
+
+/* ------------------------------------------------------------ verification */
+
+/**
+ * The step between a correct password and a session.
+ *
+ * Two different reasons land here: this account has an authenticator enrolled,
+ * and/or this browser has never been seen before. Both are shown on one page
+ * because a visitor can hit both at once, and asking a question twice is worse
+ * than asking it well once.
+ *
+ * New devices are not approved from this page. Someone holding a stolen
+ * password must not be able to approve their own device — the approval has to
+ * come from an already-trusted one, in the admin.
+ */
+function verifyPage({ csrf, needsCode, needsApproval, error, deviceLabel, canApprove }) {
+  return `<!DOCTYPE html>
+<html lang="sq">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verifikim — SharriTech</title>
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body class="admin-body">
+  <main class="admin-auth">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <span class="brand-name">Sharri<em>Tech</em></span>
+        <span class="brand-tag">Verifikim</span>
+      </div>
+
+      ${error ? `<div class="alert alert-err" role="alert">${error}</div>` : ''}
+
+      <form method="post" action="/admin/verifikim" class="auth-form">
+        <input type="hidden" name="_csrf" value="${csrf}">
+
+        ${needsCode
+          ? `<label class="field">
+               <span>Kodi nga aplikacioni</span>
+               <input class="input" type="text" name="code" inputmode="numeric"
+                      autocomplete="one-time-code" pattern="[0-9]*" maxlength="11"
+                      placeholder="123456" required autofocus>
+               <span class="field-hint">6 shifra nga Google Authenticator, Authy ose 1Password.</span>
+             </label>
+             <details class="auth-details">
+               <summary>Nuk e keni aplikacionin?</summary>
+               <p class="tiny muted">Shkruani një nga kodet e rezervës që ruajtët kur e aktivizuat.</p>
+               <label class="field">
+                 <span>Kod rezerve</span>
+                 <input class="input" type="text" name="recovery" maxlength="15" placeholder="XXXXX-XXXXX">
+               </label>
+             </details>`
+          : ''}
+
+        ${needsApproval
+          ? `<div class="auth-note">
+               <b>Pajisje e re: ${deviceLabel || 'e panjohur'}</b>
+               <p class="tiny muted">Kjo pajisje nuk është përdorur më parë për të hyrë në admin.
+               ${canApprove
+                 ? 'Aprovojeni nga një pajisje tashmë e besuar te Cilësimet → Pajisjet.'
+                 : 'Hyni nga një pajisje e besuar dhe aprovojeni te Cilësimet → Pajisjet.'}</p>
+             </div>`
+          : ''}
+
+        ${needsCode ? `<button class="btn btn-lg btn-block" type="submit">Vazhdo</button>` : ''}
+      </form>
+
+      <a class="btn btn-ghost btn-block" href="/admin/login">Kthehu te hyrja</a>
+    </div>
+  </main>
+</body>
+</html>`;
+}
+
 /* ---------------------------------------------------------------- orders */
 
 const ORDER_STATUS = {
@@ -1267,6 +1520,8 @@ module.exports = {
   productForm,
   categoriesPage,
   ordersPage,
+  verifyPage,
+  securityPage,
   messagesPage,
   settingsPage,
   accountPage,

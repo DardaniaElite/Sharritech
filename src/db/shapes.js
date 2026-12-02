@@ -89,6 +89,8 @@ function emptyStore() {
     products: [],
     messages: [],
     orders: [],
+    devices: [],
+    challenges: [],
     audit: [],
   };
 }

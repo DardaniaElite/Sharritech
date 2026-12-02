@@ -7,7 +7,7 @@
 
 const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { makeSandbox, Client, csrfFrom } = require('./helpers');
+const { makeSandbox, Client, csrfFrom, signIn } = require('./helpers');
 
 const sandbox = makeSandbox();
 
@@ -20,12 +20,7 @@ const { createApp } = require('../src/app');
 
 async function adminClient() {
   const client = new Client(base);
-  const page = await client.get('/admin/login');
-  await client.post('/admin/login', {
-    _csrf: csrfFrom(page.text),
-    username: 'admin',
-    password: 'TestAdmin12345',
-  });
+  await signIn(client);
   security.clearFailures('admin', '127.0.0.1');
   return client;
 }
@@ -212,12 +207,7 @@ describe('session handling', () => {
     const first = new Client(base);
     const second = new Client(base);
     for (const client of [first, second]) {
-      const page = await client.get('/admin/login');
-      await client.post('/admin/login', {
-        _csrf: csrfFrom(page.text),
-        username: 'admin',
-        password: 'TestAdmin12345',
-      });
+      await signIn(client);
       security.clearFailures('admin', '127.0.0.1');
     }
     const token = /name="_csrf" value="([^"]+)"/.exec((await first.get('/admin/llogaria')).text)[1];
@@ -232,12 +222,7 @@ describe('session handling', () => {
 
     // Restore the original password so subsequent tests can log in.
     const restore = new Client(base);
-    const loginPage = await restore.get('/admin/login');
-    await restore.post('/admin/login', {
-      _csrf: csrfFrom(loginPage.text),
-      username: 'admin',
-      password: 'AnotherStrong2026',
-    });
+    await signIn(restore, { password: 'AnotherStrong2026' });
     security.clearFailures('admin', '127.0.0.1');
     const t2 = /name="_csrf" value="([^"]+)"/.exec((await restore.get('/admin/llogaria')).text)[1];
     await restore.post('/admin/llogaria/fjalekalimi', {

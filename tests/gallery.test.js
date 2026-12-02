@@ -32,7 +32,7 @@ process.env.LOG_LEVEL = 'silent';
 const { createApp } = require('../src/app');
 const store = require('../src/store');
 const db = require('../src/db');
-const { Client, csrfFrom } = require('./helpers');
+const { Client, csrfFrom, signIn } = require('./helpers');
 
 let server;
 let base;
@@ -204,12 +204,7 @@ describe('saving locations from the admin panel', () => {
     );
 
     const client = new Client(base);
-    const loginPage = await client.get('/admin/login');
-    const loggedIn = await client.post('/admin/login', {
-      _csrf: csrfFrom(loginPage.text),
-      username: 'admin',
-      password: 'TestAdmin12345',
-    });
+    const loggedIn = await signIn(client);
     assert.equal(loggedIn.status, 303, 'login failed');
 
     const settingsPage = await client.get('/admin/cilesimet');

@@ -9,7 +9,10 @@
 
 const express = require('express');
 const config = require('../config');
+const crypto = require('crypto');
 const store = require('../store');
+const devices = require('../store/devices');
+const totp = require('../totp');
 const db = require('../db');
 const security = require('../security');
 const csrf = require('../csrf');
@@ -131,8 +134,12 @@ function renderAdmin(req, res, viewFn, props = {}, status = 200) {
 /** CSRF check for every POST in this router (skips multipart, handled in-route). */
 router.use((req, res, next) => {
   if (req.method !== 'POST') return next();
-  // /login carries its own stateless token check.
-  if (req.path === '/login') return next();
+  /* /login and /verifikim both run before a session exists, and both carry
+     their own stateless token check. The check below requires req.session,
+     which a visitor who has only typed a password does not have yet — so
+     leaving /verifikim out of this exemption bounced every verification POST
+     back to the login screen. */
+  if (req.path === '/login' || req.path === '/verifikim') return next();
   if (/^\/produktet\/(i-re|[^/]+)$/.test(req.path) && req.is('multipart/form-data')) return next();
 
   const user = viewUser(req);
@@ -224,6 +231,73 @@ router.post('/login', ratelimit.loginLimiter(), async (req, res, next) => {
     }
 
     security.clearFailures(username, req.ip);
+
+    /* ---- second factor and device trust ----
+     *
+     * The password is correct. Two questions remain before a session exists:
+     * does this account require a code, and is this a device we have seen?
+     *
+     * A challenge does NOT sign the visitor in. The session is created only
+     * after the challenge passes, so there is no window where a half-authenticated
+     * cookie is worth stealing. `pendingChallenge` marks that state. */
+    const user = result.user;
+    const deviceToken = req.cookies?.[config.session.deviceCookieName];
+    const trusted = devices.findTrustedDevice(deviceToken);
+    const needsCode = Boolean(user.totpSecret);
+    /* A device is challenged unless it is already trusted. The single exception
+       is the very first device on an account: it has to be let in, or a fresh
+       installation could never be signed into. Once one device exists, every
+       new one must be approved from it. */
+    const firstEver = !devices.hasTrustedDevice(user.id);
+    const needsApproval = !firstEver && (!trusted || trusted.userId !== user.id);
+
+    if (needsCode || needsApproval) {
+      /* The login session is thrown away; the challenge is bound to this
+         browser by a short-lived random id. */
+      await store.destroySession(result.token);
+      res.clearCookie(config.session.cookieName, { path: '/' });
+
+      const challengeId = crypto.randomBytes(24).toString('base64url');
+      await store.createChallenge({
+        id: challengeId,
+        userId: user.id,
+        needsCode,
+        needsApproval,
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      res.cookie(config.session.challengeCookieName, challengeId, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: config.session.secure,
+        maxAge: 10 * 60 * 1000,
+        path: '/',
+      });
+      audit('auth.challenge', { username: user.username, needsCode, needsApproval, ip: req.ip });
+      return res.redirect(303, '/admin/verifikim');
+    }
+
+    /* Past the challenge: sign in, and remember this browser so the next
+       sign-in from it does not need a code. On the very first device `trusted`
+       is null — there was nothing to trust yet — so it is recorded here. */
+    if (trusted) {
+      await devices.touchDevice(trusted.id, req.ip);
+    } else {
+      const deviceToken = await store.rememberDevice({
+        userId: user.id,
+        userAgent: req.headers['user-agent'],
+        ip: req.ip,
+      });
+      res.cookie(config.session.deviceCookieName, deviceToken, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: config.session.secure,
+        maxAge: config.session.deviceTtlMs,
+        path: '/',
+      });
+    }
+
     res.cookie(config.session.cookieName, result.token, {
       httpOnly: true,
       sameSite: 'lax',
@@ -235,6 +309,175 @@ router.post('/login', ratelimit.loginLimiter(), async (req, res, next) => {
     return res.redirect(303, result.user.mustChangePassword ? '/admin/llogaria' : '/admin');
   } catch (err) {
     return next(err);
+  }
+});
+
+/* ------------------------------------------------------- verification step */
+
+function renderVerify(req, res, { error = null, status = 200 } = {}) {
+  const challenge = store.getChallenge(req.cookies?.[config.session.challengeCookieName]);
+  if (!challenge) {
+    /* No live challenge: nothing to verify, so send them back to the start. */
+    res.clearCookie(config.session.challengeCookieName, { path: '/' });
+    return res.redirect(303, '/admin/login');
+  }
+  return sendView(
+    res,
+    views.verifyPage({
+      csrf: csrf.issue(),
+      needsCode: challenge.needsCode,
+      needsApproval: challenge.needsApproval,
+      deviceLabel: devices.labelFor(challenge.userAgent),
+      /* Another browser is already trusted for this account, so the owner can
+         approve this one without being locked out. */
+      canApprove: store.listDevices(challenge.userId).some((d) => !d.revokedAt),
+      error,
+    }),
+    status
+  );
+}
+
+router.get('/verifikim', (req, res) => renderVerify(req, res));
+
+router.post('/verifikim', ratelimit.loginLimiter(), async (req, res, next) => {
+  try {
+    if (!csrf.verify(req.body._csrf)) {
+      return renderVerify(req, res, { error: 'Formulari ka skaduar. Provoni përsëri.', status: 403 });
+    }
+
+    const challengeId = req.cookies?.[config.session.challengeCookieName];
+    const challenge = store.getChallenge(challengeId);
+    if (!challenge) {
+      return res.redirect(303, '/admin/login');
+    }
+
+    const userRecord = db.read().users.find((u) => u.id === challenge.userId);
+    if (!userRecord) return res.redirect(303, '/admin/login');
+
+    /* ---- the authenticator code ---- */
+    if (challenge.needsCode) {
+      const typed = String(req.body.code || '').replace(/\D/g, '');
+      const recovery = String(req.body.recovery || '').trim();
+
+      let passed = false;
+
+      if (typed) {
+        passed = totp.verify(userRecord.totpSecret, typed);
+      } else if (recovery) {
+        /* A recovery code works once. Using it up is the point: a code that
+           keeps working is a second password. */
+        const hash = totp.hashRecoveryCode(recovery);
+        const codes = Array.isArray(userRecord.recoveryCodes) ? userRecord.recoveryCodes : [];
+        if (codes.includes(hash)) {
+          passed = true;
+          await db.mutate((s) => {
+            const target = s.users.find((u) => u.id === userRecord.id);
+            if (target) target.recoveryCodes = codes.filter((c) => c !== hash);
+            db.logAudit(s, 'admin', 'auth.recovery-used', userRecord.username);
+          });
+        }
+      }
+
+      if (!passed) {
+        const dead = await store.recordFailure(challengeId);
+        audit('auth.code.failed', { username: userRecord.username, ip: req.ip });
+        if (dead) {
+          res.clearCookie(config.session.challengeCookieName, { path: '/' });
+          await store.destroyChallenge(challengeId);
+          return sendView(
+            res,
+            views.loginPage({
+              csrf: csrf.issue(),
+              error: 'Shumë kode të gabuara. Hyni përsëri.',
+              username: '',
+            }),
+            429
+          );
+        }
+        return renderVerify(req, res, { error: 'Kodi nuk është i saktë.', status: 401 });
+      }
+
+      /* The code is spent. An account that still needs its device approved goes
+         on to that step; otherwise it is in. */
+      challenge.needsCode = false;
+    }
+
+    /* ---- the device ---- */
+    if (challenge.needsApproval) {
+      /* Approval is granted elsewhere, by a trusted device — never here. But
+         once the owner *has* approved, this browser needs the device cookie
+         that goes with it, and that can only be handed over by this route.
+         So the waiting record is tagged with the challenge id and collected
+         here, and this request proves it knew the challenge id all along. */
+      const approved = await devices.claimApprovedDevice(challengeId);
+      if (!approved) {
+        return renderVerify(req, res, {
+          error: 'Kjo pajisje pret aprovim nga një pajisje tashmë e besuar.',
+          status: 403,
+        });
+      }
+      res.cookie(config.session.deviceCookieName, approved.token, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: config.session.secure,
+        maxAge: config.session.deviceTtlMs,
+        path: '/',
+      });
+      challenge.needsApproval = false;
+    }
+
+    /* ---- in ---- */
+
+    /* Spend the challenge here, atomically, before anything is issued. A wrong
+       code must not burn the visitor's five attempts, but a *successful*
+       sign-in must burn the challenge: otherwise the id — which sits in a
+       cookie — could be replayed later to sign in a second time. Whoever
+       spends it first is the only one who gets a session. */
+    const claimed = await db.mutate((s) => {
+      const list = Array.isArray(s.challenges) ? s.challenges : [];
+      if (!list.some((c) => c.id === challengeId)) return false;
+      s.challenges = list.filter((c) => c.id !== challengeId);
+      return true;
+    });
+    if (!claimed) {
+      return res.redirect(303, '/admin/login');
+    }
+
+    const { token } = await store.createSession(userRecord.id, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    /* Trust this device now that it has passed, so the code is not asked for
+       again on the next sign-in from the same browser. */
+    if (!req.cookies?.[config.session.deviceCookieName]) {
+      const deviceToken = await store.rememberDevice({
+        userId: userRecord.id,
+        userAgent: req.headers['user-agent'],
+        ip: req.ip,
+      });
+      res.cookie(config.session.deviceCookieName, deviceToken, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: config.session.secure,
+        maxAge: config.session.deviceTtlMs,
+        path: '/',
+      });
+    }
+
+    await store.destroyChallenge(challengeId);
+    res.clearCookie(config.session.challengeCookieName, { path: '/' });
+    res.cookie(config.session.cookieName, token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: config.session.secure,
+      maxAge: config.session.ttlMs,
+      path: '/',
+    });
+    audit('auth.login', { username: userRecord.username, ip: req.ip, via: 'challenge' });
+    return res.redirect(303, userRecord.mustChangePassword ? '/admin/llogaria' : '/admin');
+  } catch (error) {
+    return next(error);
   }
 });
 
@@ -560,6 +803,138 @@ router.post('/cilesimet', async (req, res) => {
 });
 
 /* --------------------------------------------------------------- account */
+
+/* ---------------------------------------------------- two-factor enrolment */
+
+router.get('/siguria', async (req, res) => {
+  const user = db.read().users.find((u) => u.id === req.user.id);
+  if (!user) return res.redirect(303, '/admin');
+
+  /* A pending secret is generated once and kept until the first code proves the
+     app was set up correctly. Writing a secret straight to the account would
+     leave it enrolled even if the visitor never scanned the QR — and then they
+     would be locked out of their own shop. */
+  let pending = user.totpSecretPending;
+  if (!user.totpSecret && !pending) {
+    pending = totp.generateSecret();
+    await db.mutate((s) => {
+      const target = s.users.find((u) => u.id === user.id);
+      if (target) target.totpSecretPending = pending;
+    });
+  }
+
+  renderAdmin(req, res, views.securityPage, {
+    enabled: Boolean(user.totpSecret),
+    enrolledAt: user.totpEnrolledAt || '',
+    secret: pending || '',
+    otpauth: pending ? totp.otpauthUrl({ secret: pending, account: user.username }) : '',
+    recoveryLeft: (user.recoveryCodes || []).length,
+    devices: store.listDevices(user.id),
+    pending: store.listPendingApprovals().filter((item) => item.userId === user.id),
+    currentDeviceId: (() => {
+      const token = req.cookies?.[config.session.deviceCookieName];
+      const match = store.findTrustedDevice(token);
+      return match ? match.id : '';
+    })(),
+  });
+});
+
+router.post('/siguria/aktivizo', async (req, res) => {
+  const user = db.read().users.find((u) => u.id === req.user.id);
+  if (!user || !user.totpSecretPending) return res.redirect(303, '/admin/siguria');
+
+  const typed = String(req.body.code || '').replace(/\D/g, '');
+  if (!totp.verify(user.totpSecretPending, typed)) {
+    setFlash(res, 'error', 'Kodi nuk është i saktë. Provojeni kodin më të fundit.');
+    return res.redirect(303, '/admin/siguria');
+  }
+
+  const recoveryCodes = totp.generateRecoveryCodes(8);
+  await db.mutate((s) => {
+    const target = s.users.find((u) => u.id === user.id);
+    if (!target) return;
+    target.totpSecret = target.totpSecretPending;
+    target.totpSecretPending = '';
+    target.totpEnrolledAt = db.nowIso();
+    target.recoveryCodes = recoveryCodes.map((code) => totp.hashRecoveryCode(code));
+    db.logAudit(s, 'admin', 'auth.2fa-enabled', target.username);
+  });
+
+  /* Shown once, never again: the store keeps only hashes. */
+  renderAdmin(req, res, views.securityPage, {
+    enabled: true,
+    enrolledAt: db.nowIso(),
+    secret: '',
+    otpauth: '',
+    recoveryCodes,
+    recoveryLeft: recoveryCodes.length,
+    devices: store.listDevices(user.id),
+    currentDeviceId: '',
+    flash: { type: 'ok', message: 'Verifikimi me dy hapa u aktivizua.' },
+  });
+});
+
+/**
+ * Approve a device that is waiting.
+ *
+ * Deliberately reachable only from a signed-in session: the person clicking this
+ * already holds a trusted device. The waiting browser then collects its cookie
+ * on its next attempt at the verification page.
+ */
+router.post('/siguria/pritje/:id', ratelimit.loginLimiter(), async (req, res) => {
+  const challenge = store.getChallenge(req.params.id);
+  if (!challenge || !challenge.needsApproval || challenge.userId !== req.user.id) {
+    setFlash(res, 'error', 'Kërkesa ka skaduar. Ajo pajisje duhet të hyjë përsëri.');
+    return res.redirect(303, '/admin/siguria');
+  }
+
+  await devices.recordApprovedDevice({
+    userId: challenge.userId,
+    challengeId: challenge.id,
+    userAgent: challenge.userAgent,
+    ip: challenge.ip,
+  });
+  audit('auth.device.approved', { username: req.user.username, challenge: challenge.id });
+  setFlash(res, 'ok', 'Pajisja u aprovua. Ajo do të hyjë në provën e radhës.');
+  res.redirect(303, '/admin/siguria');
+});
+
+router.post('/siguria/caktivizo', async (req, res) => {
+  const user = db.read().users.find((u) => u.id === req.user.id);
+  if (!user) return res.redirect(303, '/admin');
+  /* Turning it off needs the current password: an attacker at an open session
+     should not be able to quietly remove the second factor. */
+  if (!security.verifyPassword(String(req.body.password || ''), user.passwordHash)) {
+    setFlash(res, 'error', 'Fjalëkalimi nuk është i saktë.');
+    return res.redirect(303, '/admin/siguria');
+  }
+  await db.mutate((s) => {
+    const target = s.users.find((u) => u.id === user.id);
+    if (!target) return;
+    target.totpSecret = '';
+    target.totpSecretPending = '';
+    target.totpEnrolledAt = '';
+    target.recoveryCodes = [];
+    db.logAudit(s, 'admin', 'auth.2fa-disabled', target.username);
+  });
+  setFlash(res, 'ok', 'Verifikimi me dy hapa u çaktivizua.');
+  res.redirect(303, '/admin/siguria');
+});
+
+/* ------------------------------------------------------- device management */
+
+router.post('/siguria/pajisjet/:id', async (req, res) => {
+  const { password = '' } = req.body;
+  const user = db.read().users.find((u) => u.id === req.user.id);
+  /* Removing a device lowers the bar for getting in, so it costs a password. */
+  if (!user || !security.verifyPassword(String(password), user.passwordHash)) {
+    setFlash(res, 'error', 'Fjalëkalimi nuk është i saktë.');
+    return res.redirect(303, '/admin/siguria');
+  }
+  const result = await store.revokeDevice(req.params.id);
+  setFlash(res, result.ok ? 'ok' : 'error', result.ok ? 'Pajisja u hoq.' : result.error);
+  res.redirect(303, '/admin/siguria');
+});
 
 router.get('/llogaria', (req, res) => {
   renderAdmin(req, res, views.accountPage, {});

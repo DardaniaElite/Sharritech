@@ -594,6 +594,35 @@ p { text-wrap: pretty; }
   transition: transform 520ms var(--ease);
 }
 .gallery-main .placeholder { color: var(--ink-300); }
+/* ------------------------------------------------------ admin security page */
+.recovery-grid {
+  display: grid; gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  margin-top: 12px;
+}
+.recovery-grid code {
+  padding: 10px 12px; border-radius: var(--r-sm);
+  background: var(--surface-2, #eef2f7); border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9rem; letter-spacing: 0.04em; text-align: center;
+}
+.steps { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 8px; font-size: 0.9rem; }
+.setup-key, .setup-url {
+  display: inline-block; padding: 6px 10px; margin-top: 4px;
+  background: var(--surface-2, #eef2f7); border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.86rem; word-break: break-all;
+}
+.auth-note {
+  display: grid; gap: 4px; padding: 12px;
+  border-radius: var(--r-md); background: var(--warn-50, #fff8e6);
+  border: 1px solid var(--warn-200, #f0d48a); margin-bottom: 12px;
+}
+.auth-details { margin-bottom: 12px; font-size: 0.86rem; }
+.auth-details summary { cursor: pointer; color: var(--ink-600); }
+.input-sm { padding: 6px 8px; font-size: 0.86rem; }
+
 /* ------------------------------------------------------------ cart & checkout
    The cart page is a shell: the browser fills it from localStorage, so these
    rules must handle an empty list, a full list, and the moment in between. */

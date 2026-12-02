@@ -44,8 +44,11 @@ function cookieParser() {
 
 function requireAuth() {
   return (req, res, next) => {
-    // Allow the login screen and its POST through.
-    if (req.path === '/login') return next();
+    /* The login screen and the verification step both live *before* a session
+       exists, so they cannot be behind this guard. The verification page is
+       what turns a correct password into a session; redirecting it here would
+       send the visitor back to the start forever. */
+    if (req.path === '/login' || req.path === '/verifikim') return next();
 
     const token = req.cookies?.[config.session.cookieName];
     const found = store.getSessionByToken(token);

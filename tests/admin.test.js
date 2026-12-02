@@ -4,7 +4,7 @@ const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const sharp = require('sharp');
-const { makeSandbox, Client, csrfFrom } = require('./helpers');
+const { makeSandbox, Client, csrfFrom, signIn } = require('./helpers');
 
 const sandbox = makeSandbox();
 
@@ -16,10 +16,8 @@ const { createApp } = require('../src/app');
 const security = require('../src/security');
 
 async function login(client) {
-  const page = await client.get('/admin/login');
-  const token = csrfFrom(page.text);
-  const res = await client.post('/admin/login', { _csrf: token, username: 'admin', password: 'TestAdmin12345' });
-  return { res, token };
+  const res = await signIn(client);
+  return { res, token: csrfFrom((await client.get('/admin')).text) };
 }
 
 /** Fetch a page and return its session-bound CSRF token. */
@@ -122,12 +120,7 @@ describe('authentication', () => {
 
   test('a weak password is refused', async () => {
     const client = new Client(base);
-    const page = await client.get('/admin/login');
-    await client.post('/admin/login', {
-      _csrf: csrfFrom(page.text),
-      username: 'admin',
-      password: 'NewStrongPass123',
-    });
+    await signIn(client, { password: 'NewStrongPass123' });
     const token = await tokenFrom(client, '/admin/llogaria');
     const res = await client.post('/admin/llogaria/fjalekalimi', {
       _csrf: token,
@@ -142,12 +135,7 @@ describe('authentication', () => {
 
   test('logout destroys the session', async () => {
     const client = new Client(base);
-    const page = await client.get('/admin/login');
-    await client.post('/admin/login', {
-      _csrf: csrfFrom(page.text),
-      username: 'admin',
-      password: 'NewStrongPass123',
-    });
+    await signIn(client, { password: 'NewStrongPass123' });
     const token = await tokenFrom(client, '/admin');
     const res = await client.post('/admin/logout', { _csrf: token });
     assert.equal(res.status, 303);
@@ -161,12 +149,7 @@ describe('admin CRUD', () => {
 
   before(async () => {
     client = new Client(base);
-    const page = await client.get('/admin/login');
-    await client.post('/admin/login', {
-      _csrf: csrfFrom(page.text),
-      username: 'admin',
-      password: 'NewStrongPass123',
-    });
+    await signIn(client, { password: 'NewStrongPass123' });
   });
 
   test('dashboard renders statistics', async () => {
@@ -342,12 +325,8 @@ describe('admin CRUD', () => {
 describe('failure handling', () => {
   test('a failing write returns an error page instead of hanging', async () => {
     const client = new Client(base);
-    const page = await client.get('/admin/login');
-    await client.post('/admin/login', {
-      _csrf: csrfFrom(page.text),
-      username: 'admin',
-      password: 'NewStrongPass123', // changed by the earlier password test
-    });
+    // The password changed earlier in this file.
+    await signIn(client, { password: 'NewStrongPass123' });
     assert.ok(client.cookies.get('sharritech_sid'), 'logged in for the failure test');
     const token = await tokenFrom(client, '/admin/kategorite');
 
@@ -386,12 +365,7 @@ describe('orders', () => {
 
     // It appears in the admin list with an English badge.
     const client = new Client(base);
-    const login = await client.get('/admin/login');
-    await client.post('/admin/login', {
-      _csrf: csrfFrom(login.text),
-      username: 'admin',
-      password: 'NewStrongPass123',
-    });
+    await signIn(client, { password: 'NewStrongPass123' });
     const all = await client.get('/admin/mesazhet');
     assert.match(all.text, /John Smith/, 'order is listed');
     assert.match(all.text, /English/, 'language badge is shown');
@@ -414,12 +388,7 @@ describe('account security', () => {
     const first = new Client(base);
     const second = new Client(base);
     for (const client of [first, second]) {
-      const page = await client.get('/admin/login');
-      const res = await client.post('/admin/login', {
-        _csrf: csrfFrom(page.text),
-        username: 'admin',
-        password,
-      });
+      const res = await signIn(client, { password });
       assert.ok([302, 303].includes(res.status), 'signed in');
     }
 
@@ -494,12 +463,7 @@ describe('account security', () => {
 
   test('signing out everywhere ends the session', async () => {
     const client = new Client(base);
-    const page = await client.get('/admin/login');
-    await client.post('/admin/login', {
-      _csrf: csrfFrom(page.text),
-      username: 'admin',
-      password: 'NewStrongPass123',
-    });
+    await signIn(client, { password: 'NewStrongPass123' });
     assert.equal((await client.get('/admin')).status, 200);
 
     const token = await tokenFrom(client, '/admin/llogaria');
@@ -513,12 +477,7 @@ describe('account security', () => {
 describe('product list filters', () => {
   test('each filter narrows the list and the page counts it', async () => {
     const client = new Client(base);
-    const page = await client.get('/admin/login');
-    await client.post('/admin/login', {
-      _csrf: csrfFrom(page.text),
-      username: 'admin',
-      password: 'NewStrongPass123',
-    });
+    await signIn(client, { password: 'NewStrongPass123' });
 
     for (const [query, expectation] of [
       ['?stock=out', /Asnjë produkt nuk përputhet|pa stok/],
@@ -535,12 +494,7 @@ describe('product list filters', () => {
 
   test('a page number beyond the end is clamped, not empty', async () => {
     const client = new Client(base);
-    const page = await client.get('/admin/login');
-    await client.post('/admin/login', {
-      _csrf: csrfFrom(page.text),
-      username: 'admin',
-      password: 'NewStrongPass123',
-    });
+    await signIn(client, { password: 'NewStrongPass123' });
     const res = await client.get('/admin/produktet?page=9999');
     assert.equal(res.status, 200);
     assert.match(res.text, /Produkti/, 'the last real page is shown');
