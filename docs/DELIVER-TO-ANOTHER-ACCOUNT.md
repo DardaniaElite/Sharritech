@@ -1,6 +1,7 @@
 # Delivering SharriTech to another GitHub account
 
-> **The fastest route is the script.** `deliver/deliver.sh` does everything below
+> **The fastest route is the script.** `deliver/finish-delivery.sh <account> <repo>`
+> does everything below
 > in one command:
 >
 > ```bash
