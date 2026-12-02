@@ -123,6 +123,11 @@ function header({ settings, locale, path, pathname, categories, user }) {
             <button class="sr-only" type="submit">${tr('nav.search')}</button>
           </form>
           ${languageSwitch(locale, path)}
+          <a class="icon-btn cart-btn" href="/shporta${locale === 'sq' ? '' : `?lang=${locale}`}"
+             aria-label="${tr('cart.open')}" title="${tr('cart.open')}">
+            ${raw(icon('cart', { size: 20 }))}
+            <span class="cart-count" data-cart-count hidden>0</span>
+          </a>
           ${user
             ? html`<a class="icon-btn" href="/admin" title="${tr('nav.admin')}">${raw(icon('cog', { size: 19 }))}</a>`
             : ''}

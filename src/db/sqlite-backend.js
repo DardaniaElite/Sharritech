@@ -37,11 +37,19 @@ const TABLES = {
     'featured', 'hidden', 'visible', 'legacyUrl', 'createdAt', 'updatedAt',
   ],
   messages: ['name', 'email', 'phone', 'subject', 'message', 'locale', 'read', 'createdAt', 'ip'],
+  /* An order is a nested document: priced lines and a status history. Both are
+     stored as JSON text rather than modelled as child tables, because nothing
+     ever queries an individual line — the whole order is read and rendered. */
+  orders: [
+    'number', 'status', 'name', 'phone', 'email', 'fulfilment', 'address', 'city',
+    'note', 'branch', 'locale', 'lines', 'subtotal', 'count', 'ip', 'location',
+    'createdAt', 'updatedAt', 'history',
+  ],
   audit: ['actor', 'action', 'detail', 'at'],
 };
 
 /** Columns stored as JSON text rather than a native type. */
-const JSON_COLUMNS = new Set(['specs', 'images']);
+const JSON_COLUMNS = new Set(['specs', 'images', 'lines', 'location', 'history']);
 
 /**
  * Values used when a row arrives without a NOT NULL column.
@@ -62,6 +70,7 @@ const NOT_NULL_DEFAULTS = {
   categories: { slug: '', name: '', createdAt: () => nowIso(), updatedAt: () => nowIso() },
   products: { slug: '', name: '', createdAt: () => nowIso(), updatedAt: () => nowIso() },
   messages: { name: '', message: '', createdAt: () => nowIso() },
+  orders: { number: '', name: '', createdAt: () => nowIso(), updatedAt: () => nowIso() },
   audit: { at: () => nowIso() },
 };
 
@@ -161,6 +170,19 @@ function createSchema() {
     CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(createdAt);
     CREATE INDEX IF NOT EXISTS idx_messages_read ON messages(read);
 
+    CREATE TABLE IF NOT EXISTS orders (
+      id TEXT PRIMARY KEY,
+      number TEXT NOT NULL, status TEXT DEFAULT 'new',
+      name TEXT NOT NULL, phone TEXT, email TEXT,
+      fulfilment TEXT, address TEXT, city TEXT, note TEXT, branch TEXT, locale TEXT,
+      lines TEXT, subtotal REAL DEFAULT 0, count INTEGER DEFAULT 0,
+      ip TEXT, location TEXT,
+      createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL,
+      history TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(createdAt);
+    CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
+
     CREATE TABLE IF NOT EXISTS audit (
       id TEXT PRIMARY KEY, actor TEXT, action TEXT, detail TEXT, at TEXT NOT NULL
     );
@@ -248,6 +270,7 @@ function readDocument() {
   // Preserve the document's orders that SQL does not model: messages newest
   // first, audit newest first, products newest first.
   document.messages.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  document.orders.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   document.audit.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   document.products.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   return document;
@@ -293,7 +316,7 @@ function writeDocument(store) {
 
   db.transaction(() => {
     // Categories before products (foreign key), users before sessions.
-    for (const table of ['categories', 'products', 'users', 'sessions', 'messages', 'audit']) {
+    for (const table of ['categories', 'products', 'users', 'sessions', 'messages', 'orders', 'audit']) {
       insert(table, store[table]);
     }
     setMeta({ ...store, updatedAt: nowIso() });

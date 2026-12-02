@@ -18,6 +18,7 @@
  *   catalog.js   categories and their counts
  *   settings.js  shop settings, the message inbox, dashboard counters
  *   quality.js   duplicate barcodes and missing photos, for the dashboard
+ *   orders.js    carts, priced server-side, and their status history
  */
 
 const users = require('./users');
@@ -25,6 +26,7 @@ const products = require('./products');
 const catalog = require('./catalog');
 const settings = require('./settings');
 const quality = require('./quality');
+const orders = require('./orders');
 
 module.exports = {
   ...users,
@@ -32,4 +34,5 @@ module.exports = {
   ...catalog,
   ...settings,
   ...quality,
+  ...orders,
 };

@@ -151,6 +151,10 @@ function dashboardStats() {
     messages: store.messages.length,
     addedThisWeek: store.products.filter((p) => new Date(p.createdAt).getTime() > weekAgo).length,
     activeSessions: store.sessions.filter((s) => new Date(s.expiresAt).getTime() > now).length,
+    /* Orders the shop still has to act on, and how many are untouched. */
+    openOrders: (store.orders || []).filter((o) => o.status === 'new' || o.status === 'confirmed').length,
+    newOrders: (store.orders || []).filter((o) => o.status === 'new').length,
+    orders: (store.orders || []).length,
   };
 }
 

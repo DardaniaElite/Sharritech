@@ -187,6 +187,298 @@
     show(0);
   }
 
+  /* ------------------------------------------------------------- the cart
+     The cart lives in localStorage because there is no anonymous session to
+     hold it server-side. That makes it easy to tamper with, which is fine:
+     checkout sends only product ids and quantities, and the server prices every
+     line again from the catalogue. Nothing here is authority.
+     Storage can throw (private mode, quota, disabled cookies), so every access
+     is wrapped and a failure degrades to an empty cart rather than a broken
+     page. */
+  var CART_KEY = 'sharritech.cart.v1';
+
+  var readCart = function () {
+    try {
+      var raw = window.localStorage.getItem(CART_KEY);
+      var parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(function (line) {
+          return line && typeof line.id === 'string' && Number(line.qty) > 0;
+        })
+        .map(function (line) {
+          return { id: line.id, qty: Math.min(20, Math.trunc(Number(line.qty)) || 1) };
+        });
+    } catch (error) {
+      return [];
+    }
+  };
+
+  var writeCart = function (lines) {
+    try {
+      window.localStorage.setItem(CART_KEY, JSON.stringify(lines));
+    } catch (error) {
+      /* Storage is full or blocked: the cart simply does not persist. */
+    }
+    syncCart();
+  };
+
+  var cartCount = function () {
+    return readCart().reduce(function (sum, line) {
+      return sum + line.qty;
+    }, 0);
+  };
+
+  var money = function (value) {
+    return '€' + (Math.round(Number(value) * 100) / 100).toFixed(2).replace(/\.00$/, '');
+  };
+
+  /** Keep every badge on the page honest after any change. */
+  var syncCart = function () {
+    var total = cartCount();
+    document.querySelectorAll('[data-cart-count]').forEach(function (badge) {
+      badge.textContent = String(total);
+      badge.hidden = total === 0;
+    });
+    document.dispatchEvent(new window.CustomEvent('cart:change', { detail: { count: total } }));
+  };
+
+  var addToCart = function (id, qty) {
+    var lines = readCart();
+    var existing = null;
+    for (var i = 0; i < lines.length; i += 1) {
+      if (lines[i].id === id) existing = lines[i];
+    }
+    if (existing) existing.qty = Math.min(20, existing.qty + qty);
+    else lines.push({ id: id, qty: Math.min(20, qty) });
+    writeCart(lines);
+  };
+
+  var setQty = function (id, qty) {
+    var lines = readCart();
+    var next = [];
+    lines.forEach(function (line) {
+      if (line.id !== id) next.push(line);
+      else if (qty > 0) next.push({ id: id, qty: Math.min(20, qty) });
+    });
+    writeCart(next);
+  };
+
+  /* Add to cart buttons on product pages and cards. */
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest ? event.target.closest('[data-add-to-cart]') : null;
+    if (!button) return;
+    event.preventDefault();
+    addToCart(button.getAttribute('data-id'), 1);
+
+    /* Confirm in place: a silent add leaves the visitor unsure it worked. */
+    var original = button.innerHTML;
+    button.setAttribute('data-added', '1');
+    button.innerHTML = button.getAttribute('data-added-label') || original;
+    window.setTimeout(function () {
+      button.removeAttribute('data-added');
+      button.innerHTML = original;
+    }, 1600);
+  });
+
+  /**
+   * Render the cart and checkout pages.
+   *
+   * Both are server-rendered shells, filled here from localStorage plus a
+   * catalogue lookup. The lookup is a single request for the ids in the cart,
+   * so the page never shows a price the shop did not quote.
+   */
+  var productCache = {};
+
+  var fetchProducts = function (ids) {
+    var missing = ids.filter(function (id) {
+      return !productCache[id];
+    });
+    if (!missing.length) return Promise.resolve(productCache);
+    return fetch('/api/shporta?ids=' + encodeURIComponent(missing.join(',')))
+      .then(function (response) {
+        return response.ok ? response.json() : { products: [] };
+      })
+      .then(function (data) {
+        (data.products || []).forEach(function (product) {
+          productCache[product.id] = product;
+        });
+        return productCache;
+      })
+      .catch(function () {
+        return productCache;
+      });
+  };
+
+  var renderCartPage = function () {
+    var root = document.querySelector('[data-cart-root]');
+    if (!root) return;
+
+    var lines = readCart();
+    var emptyBox = root.querySelector('[data-cart-empty]');
+    var list = root.querySelector('[data-cart-lines]');
+    var summary = root.querySelector('[data-cart-summary]');
+
+    if (!lines.length) {
+      if (emptyBox) emptyBox.hidden = false;
+      if (list) list.hidden = true;
+      if (summary) summary.hidden = true;
+      return;
+    }
+
+    fetchProducts(
+      lines.map(function (line) {
+        return line.id;
+      })
+    ).then(function (cache) {
+      var rows = [];
+      var subtotal = 0;
+
+      lines.forEach(function (line) {
+        var product = cache[line.id];
+        if (!product) return;
+        var total = product.price * line.qty;
+        subtotal += total;
+
+        var row = document.createElement('li');
+        row.className = 'cart-line';
+        row.innerHTML =
+          '<a class="cart-line-media" href="/produkt/' + product.slug + '">' +
+          (product.image ? '<img src="' + product.image + '" alt="" width="88" height="88">' : '') +
+          '</a>' +
+          '<div class="cart-line-body">' +
+          '<a class="cart-line-name" href="/produkt/' + product.slug + '">' + escapeHtml(product.name) + '</a>' +
+          (product.brand ? '<span class="tiny muted">' + escapeHtml(product.brand) + '</span>' : '') +
+          '<div class="cart-qty" role="group" aria-label="Sasia">' +
+          '<button type="button" class="qty-btn" data-qty="-1" data-id="' + product.id + '" aria-label="Hiq një">−</button>' +
+          '<span class="qty-value">' + line.qty + '</span>' +
+          '<button type="button" class="qty-btn" data-qty="1" data-id="' + product.id + '" aria-label="Shto një">+</button>' +
+          '</div>' +
+          '</div>' +
+          '<div class="cart-line-side">' +
+          '<b>' + money(total) + '</b>' +
+          '<button type="button" class="cart-remove" data-remove="' + product.id + '" aria-label="Hiq">×</button>' +
+          '</div>';
+        rows.push(row);
+      });
+
+      list.textContent = '';
+      rows.forEach(function (row) {
+        list.appendChild(row);
+      });
+      list.hidden = false;
+      if (emptyBox) emptyBox.hidden = true;
+      if (summary) summary.hidden = false;
+
+      var countLabel = root.querySelector('[data-cart-count-label]');
+      var subtotalLabel = root.querySelector('[data-cart-subtotal]');
+      var totalLabel = root.querySelector('[data-cart-total]');
+      var total = cartCount();
+      if (countLabel) countLabel.textContent = String(total);
+      if (subtotalLabel) subtotalLabel.textContent = money(subtotal);
+      if (totalLabel) totalLabel.textContent = money(subtotal);
+
+      var checkoutLink = root.querySelector('[data-cart-checkout]');
+      if (checkoutLink) checkoutLink.hidden = !rows.length;
+    });
+  };
+
+  /* Quantity and remove buttons live inside generated markup, so they are
+     handled by delegation on the container rather than bound per row. */
+  document.addEventListener('click', function (event) {
+    var target = event.target.closest ? event.target.closest('[data-qty],[data-remove]') : null;
+    if (!target) return;
+    var id = target.getAttribute('data-id') || target.getAttribute('data-remove');
+    if (target.hasAttribute('data-remove')) {
+      setQty(id, 0);
+      renderCartPage();
+      return;
+    }
+    var lines = readCart();
+    var current = 1;
+    lines.forEach(function (line) {
+      if (line.id === id) current = line.qty;
+    });
+    setQty(id, current + Number(target.getAttribute('data-qty')));
+    renderCartPage();
+  });
+
+  var escapeHtml = function (value) {
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  };
+
+  /* ---------------------------------------------------------- the checkout */
+
+  var renderCheckoutPage = function () {
+    var form = document.querySelector('[data-checkout-form]');
+    if (!form) return;
+
+    var lines = readCart();
+    var list = form.querySelector('[data-checkout-lines]');
+    var totalLabel = form.querySelector('[data-checkout-total]');
+    var hidden = form.querySelector('[data-checkout-lines-input]');
+
+    /* The form posts this: ids and quantities only, never a price. */
+    if (hidden) hidden.value = JSON.stringify(lines);
+
+    /* Pickup or delivery decides which fields are required. Requiredness has to
+       follow the choice, or the browser blocks a pickup with "address needed". */
+    var addressInput = form.querySelector('input[name="address"]');
+    var deliveryBox = form.querySelector('[data-delivery-only]');
+    var pickupBox = form.querySelector('[data-pickup-only]');
+
+    var applyFulfilment = function () {
+      var chosen = form.querySelector('[data-fulfilment]:checked');
+      var delivery = chosen && chosen.value === 'delivery';
+      if (deliveryBox) deliveryBox.hidden = !delivery;
+      if (pickupBox) pickupBox.hidden = delivery;
+      if (addressInput) addressInput.required = Boolean(delivery);
+    };
+    form.querySelectorAll('[data-fulfilment]').forEach(function (radio) {
+      radio.addEventListener('change', applyFulfilment);
+    });
+    applyFulfilment();
+
+    if (!lines.length) {
+      if (list) {
+        list.innerHTML = '<li class="muted tiny">Shporta është bosh.</li>';
+      }
+      var submit = form.querySelector('[data-checkout-submit]');
+      if (submit) submit.disabled = true;
+      return;
+    }
+
+    fetchProducts(
+      lines.map(function (line) {
+        return line.id;
+      })
+    ).then(function (cache) {
+      var subtotal = 0;
+      if (list) list.textContent = '';
+      lines.forEach(function (line) {
+        var product = cache[line.id];
+        if (!product) return;
+        subtotal += product.price * line.qty;
+        if (!list) return;
+        var row = document.createElement('li');
+        row.className = 'cart-line-compact';
+        row.innerHTML =
+          '<span>' + escapeHtml(product.name) + ' <span class="muted">× ' + line.qty + '</span></span>' +
+          '<b>' + money(product.price * line.qty) + '</b>';
+        list.appendChild(row);
+      });
+      if (totalLabel) totalLabel.textContent = money(subtotal);
+    });
+  };
+
+  syncCart();
+  renderCartPage();
+  renderCheckoutPage();
+
   /* ----------------------------------------------------------- zoom lens
      Hovering the photo only changes the cursor: a magnifier icon says "you can
      zoom here", and nothing else happens. The lens appears only after a click

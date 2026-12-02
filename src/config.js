@@ -86,6 +86,9 @@ const config = {
     // only stops one address hammering the endpoint across many usernames.
     login: int(process.env.RATE_LIMIT_LOGIN, 50),
     form: int(process.env.RATE_LIMIT_FORM, 8),
+    // An order writes a record a human then has to act on, so the budget is
+    // generous enough for a household and tight enough to stop a script.
+    order: int(process.env.RATE_LIMIT_ORDER, 10),
     search: int(process.env.RATE_LIMIT_SEARCH, 60),
   },
 

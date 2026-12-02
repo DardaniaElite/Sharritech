@@ -308,8 +308,18 @@ function productDetail({ locale, settings, product, related, categories }) {
           ${product.description ? html`<p class="muted mt-4">${product.description}</p>` : ''}
 
           <div class="detail-actions">
+            ${product.stock === 'out'
+              ? html`<button class="btn btn-lg" type="button" disabled>${t(locale, 'cart.outOfStock')}</button>`
+              : html`<button class="btn btn-lg" type="button"
+                        data-add-to-cart
+                        data-id="${product.id}"
+                        data-name="${product.name}"
+                        data-price="${product.price || 0}"
+                        data-image="${(product.images || [])[0] || ''}">
+                    ${raw(icon('cart', { size: 18 }))} ${t(locale, 'cart.add')}
+                  </button>`}
             ${isDialable(settings.phone)
-              ? html`<a class="btn btn-lg" href="${telHref(settings.phone)}">${raw(icon('phone', { size: 18 }))} ${t(locale, 'common.callUs')}\u00A0${telDisplay(settings.phone)}</a>`
+              ? html`<a class="btn btn-lg btn-ghost" href="${telHref(settings.phone)}">${raw(icon('phone', { size: 18 }))} ${t(locale, 'common.callUs')}\u00A0${telDisplay(settings.phone)}</a>`
               : ''}
             ${wa ? html`<a class="btn btn-lg btn-ghost" href="${wa}" target="_blank" rel="noopener noreferrer">${raw(icon('whatsapp', { size: 18 }))} ${t(locale, 'common.whatsapp')}</a>` : ''}
           </div>

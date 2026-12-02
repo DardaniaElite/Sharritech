@@ -15,7 +15,8 @@ const NAV = [
   { href: '/admin', icon: 'chart', label: 'Përmbledhje', key: 'dashboard' },
   { href: '/admin/produktet', icon: 'box', label: 'Produktet', key: 'products' },
   { href: '/admin/kategorite', icon: 'grid', label: 'Kategoritë', key: 'categories' },
-  { href: '/admin/mesazhet', icon: 'inbox', label: 'Porositë', key: 'messages' },
+  { href: '/admin/porosite', icon: 'cart', label: 'Porositë', key: 'orders' },
+  { href: '/admin/mesazhet', icon: 'inbox', label: 'Mesazhet', key: 'messages' },
   { href: '/admin/cilesimet', icon: 'cog', label: 'Cilësimet', key: 'settings' },
   { href: '/admin/llogaria', icon: 'user', label: 'Llogaria', key: 'account' },
 ];
@@ -787,6 +788,132 @@ function localeBadge(locale) {
   return html`<span class="tag ${info.cls}" title="Gjuha e vizitorit: ${info.label}">${info.flag} ${info.label}</span>`;
 }
 
+/* ---------------------------------------------------------------- orders */
+
+const ORDER_STATUS = {
+  new: { label: 'E re', cls: 'tag-brand' },
+  confirmed: { label: 'Konfirmuar', cls: 'tag-ok' },
+  ready: { label: 'Gati', cls: 'tag-ok' },
+  delivered: { label: 'Dorëzuar', cls: '' },
+  cancelled: { label: 'Anuluar', cls: 'tag-err' },
+};
+
+function money(value) {
+  const n = Number(value) || 0;
+  return `€${n % 1 === 0 ? n : n.toFixed(2)}`;
+}
+
+/**
+ * The order list.
+ *
+ * Opens on open orders, because that is the only view with anything to act on.
+ * Every row shows enough to decide without opening it: what, how much, where it
+ * goes, and how to reach the buyer.
+ */
+function ordersPage({ user, stats, orders, filter = 'open', flash }) {
+  const filters = [
+    ['open', 'Në pritje'],
+    ['new', 'Të reja'],
+    ['delivered', 'Dorëzuar'],
+    ['cancelled', 'Anuluar'],
+    ['all', 'Të gjitha'],
+  ];
+
+  return adminLayout({
+    title: 'Porositë',
+    active: 'orders',
+    user,
+    stats,
+    flash,
+    body: html`
+      <div class="card-box">
+        <div class="card-box-head">
+          <h2>Filtro</h2>
+        </div>
+        <div class="card-box-body">
+          <div class="chip-row">
+            ${filters.map(
+              (code, label) => html`<a class="chip ${filter === code ? 'chip-active' : ''}"
+                href="/admin/porosite${code === 'open' ? '' : `?statusi=${code}`}">${label} (${code === 'open' ? stats.open : code === 'all' ? stats.total : orders.filter((o) => o.status === code).length})</a>`
+            )}
+          </div>
+        </div>
+      </div>
+
+      ${orders.length
+        ? html`<div class="stack-14">
+            ${orders.map((order) => {
+              const status = ORDER_STATUS[order.status] || ORDER_STATUS.new;
+              return html`
+                <div class="card-box">
+                  <div class="card-box-head">
+                    <div>
+                      <h2>
+                        ${order.number}
+                        <span class="tag ${status.cls}">${status.label}</span>
+                        ${order.fulfilment === 'delivery'
+                          ? html`<span class="tag">Dorëzim</span>`
+                          : html`<span class="tag">Marrje në dyqan</span>`}
+                      </h2>
+                      <div class="sub small muted mt-4">
+                        ${new Date(order.createdAt).toLocaleString('sq')} · ${order.name} · ${order.phone}
+                        ${order.branch ? html` · ${order.branch}` : ''}
+                      </div>
+                    </div>
+                    <div class="actions">
+                      <b>${money(order.subtotal)}</b>
+                    </div>
+                  </div>
+                  <div class="card-box-body">
+                    <table class="table">
+                      <tbody>
+                        ${order.lines.map(
+                          (line) => html`
+                            <tr>
+                              <td>${line.name} <span class="muted">× ${line.qty}</span></td>
+                              <td class="ta-right">${money(line.total)}</td>
+                            </tr>`
+                        )}
+                      </tbody>
+                    </table>
+
+                    ${order.fulfilment === 'delivery' && order.address
+                      ? html`<p class="small mt-10"><b>Adresa:</b> ${order.address}${order.city ? `, ${order.city}` : ''}</p>`
+                      : ''}
+                    ${order.note ? html`<p class="small muted mt-10"><b>Shënim:</b> ${order.note}</p>` : ''}
+
+                    <div class="row-mid mt-14" style="gap:8px;flex-wrap:wrap">
+                      <a class="btn btn-sm" href="tel:${String(order.phone || '').replace(/\s/g, '')}">Telefononi</a>
+                      ${['confirmed', 'ready', 'delivered', 'cancelled']
+                        .filter((next) => next !== order.status)
+                        .map(
+                          (next) => html`<form method="post" action="/admin/porosite/${order.id}/statusi">
+                            <input type="hidden" name="statusi" value="${next}">
+                            <button class="btn btn-sm btn-ghost" type="submit">${ORDER_STATUS[next].label}</button>
+                          </form>`
+                        )}
+                      <form method="post" action="/admin/porosite/${order.id}/fshi"
+                            onsubmit="return confirm('Të fshihet kjo porosi?')">
+                        <button class="btn btn-sm btn-ghost" type="submit">Fshi</button>
+                      </form>
+                    </div>
+
+                    ${Array.isArray(order.history) && order.history.length > 1
+                      ? html`<p class="tiny muted mt-10">
+                          Historiku: ${order.history.map((h) => `${ORDER_STATUS[h.status] ? ORDER_STATUS[h.status].label : h.status} (${new Date(h.at).toLocaleDateString('sq')})`).join(' → ')}
+                        </p>`
+                      : ''}
+                  </div>
+                </div>`;
+            })}
+          </div>`
+        : html`<div class="card-box"><div class="card-box-body">
+            <p class="muted">Nuk ka porosi në këtë filtër.</p>
+          </div></div>`}
+    `,
+  });
+}
+
 function messagesPage({ user, stats, messages, flash, localeFilter = '' }) {
   const counts = { sq: 0, en: 0, de: 0 };
   for (const m of messages) {
@@ -1139,6 +1266,7 @@ module.exports = {
   productsList,
   productForm,
   categoriesPage,
+  ordersPage,
   messagesPage,
   settingsPage,
   accountPage,

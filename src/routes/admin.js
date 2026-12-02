@@ -497,6 +497,29 @@ router.post('/kategorite/:id/fshi', async (req, res) => {
 
 /* -------------------------------------------------------------- messages */
 
+router.get('/porosite', (req, res) => {
+  const allowed = ['open', 'new', 'confirmed', 'ready', 'delivered', 'cancelled', 'all'];
+  const filter = allowed.includes(String(req.query.statusi || '')) ? String(req.query.statusi) : 'open';
+  renderAdmin(req, res, views.ordersPage, {
+    orders: store.listOrders({ status: filter }),
+    filter,
+  });
+});
+
+router.post('/porosite/:id/statusi', async (req, res) => {
+  const result = await store.setOrderStatus(req.params.id, String(req.body.statusi || ''), {
+    by: req.user.username,
+  });
+  setFlash(res, result.ok ? 'ok' : 'error', result.ok ? 'Statusi u ndryshua.' : result.error);
+  res.redirect(303, '/admin/porosite');
+});
+
+router.post('/porosite/:id/fshi', async (req, res) => {
+  const result = await store.deleteOrder(req.params.id);
+  setFlash(res, result.ok ? 'ok' : 'error', result.ok ? 'Porosia u fshi.' : result.error);
+  res.redirect(303, '/admin/porosite');
+});
+
 router.get('/mesazhet', (req, res) => {
   const localeFilter = ['sq', 'en', 'de'].includes(String(req.query.gjuha || ''))
     ? String(req.query.gjuha)

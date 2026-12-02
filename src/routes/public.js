@@ -14,6 +14,7 @@ const ratelimit = require('../ratelimit');
 const { asyncHandler } = require('../errors');
 const { validate, schemas } = require('../validation');
 const pages = require('../views/pages');
+const cartViews = require('../views/cart');
 const { layout } = require('../views/layout');
 const { normalizeLocale, DEFAULT_LOCALE } = require('../i18n');
 
@@ -343,6 +344,158 @@ router.get('/produkt/:slug', (req, res) => {
           : undefined,
       category: product.categoryName || undefined,
     },
+  });
+});
+
+/* ----------------------------------------------------------- cart, orders */
+
+/**
+ * Live prices for the ids in a cart.
+ *
+ * The cart page cannot render prices on the server: the cart only exists in the
+ * visitor's browser. So the page asks for the ids it holds and gets back the
+ * catalogue's own numbers. A cart line whose product has since been deleted or
+ * hidden simply does not come back, and the page drops it.
+ *
+ * POST is not needed and nothing is written here, but it is behind the same
+ * per-IP budget as search because it reads the catalogue.
+ */
+router.get('/api/shporta', ratelimit.searchLimiter(), (req, res) => {
+  const ids = String(req.query.ids || '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean)
+    .slice(0, 40);
+
+  const store = db.read();
+  const products = ids
+    .map((id) => store.products.find((p) => p.id === id))
+    .filter((p) => p && !p.hidden)
+    .map((p) => ({
+      id: p.id,
+      slug: p.slug,
+      name: p.name,
+      brand: p.brand || '',
+      price: Number(p.price) || 0,
+      image: (p.images || [])[0] || '',
+      stock: p.stock || 'in',
+    }));
+
+  /* Prices are per visitor only in the sense that a catalogue edit changes
+     them; a short private cache avoids a request per keystroke without ever
+     serving a stale price to someone else's checkout. */
+  res.set('Cache-Control', 'private, max-age=30');
+  res.json({ products });
+});
+
+router.get('/shporta', (req, res) => {
+  const ctx = pageContext(req);
+  sendPage(req, res, {
+    title: 'Shporta',
+    description: ctx.settings.tagline,
+    noIndex: true,
+    body: cartViews.cart({ locale: ctx.locale }).toString(),
+  });
+});
+
+router.get('/porosit', (req, res) => {
+  const ctx = pageContext(req);
+  const branches = (Array.isArray(ctx.settings.locations) ? ctx.settings.locations : [])
+    .filter((loc) => loc && loc.name);
+  sendPage(req, res, {
+    title: 'Porosit',
+    description: ctx.settings.tagline,
+    noIndex: true,
+    body: cartViews
+      .checkout({ locale: ctx.locale, branches })
+      .toString(),
+  });
+});
+
+/**
+ * Place an order.
+ *
+ * What arrives is product ids and quantities. The prices are looked up again
+ * here, so a visitor editing the form cannot change what an item costs.
+ *
+ * Nothing about the visitor's location, IP or device is used to accept or
+ * refuse this order. That is deliberate: the shop serves ordinary people on
+ * mobile connections, and a wrong geo-IP guess would refuse a real customer
+ * while costing a determined abuser nothing. The IP is stored for the shop
+ * owner to look at if something turns out to be fraudulent after the fact.
+ */
+router.post('/porosit', ratelimit.orderLimiter(), async (req, res, next) => {
+  try {
+    const ctx = pageContext(req);
+
+    /* The cart is posted as JSON in a hidden field. A malformed body is a
+       client bug, not a server error, so it becomes a form error. */
+    let lines = [];
+    try {
+      lines = JSON.parse(String(req.body.lines || '[]'));
+    } catch {
+      lines = [];
+    }
+
+    const result = await store.createOrder(
+      {
+        name: req.body.name,
+        phone: req.body.phone,
+        email: req.body.email,
+        fulfilment: req.body.fulfilment,
+        address: req.body.address,
+        city: req.body.city,
+        note: req.body.note,
+        branch: req.body.branch,
+        locale: ctx.locale,
+        lines,
+        location: null,
+      },
+      { ip: req.ip }
+    );
+
+    if (!result.ok) {
+      return sendPage(req, res, {
+        status: 400,
+        title: 'Porosit',
+        description: ctx.settings.tagline,
+        noIndex: true,
+        body: cartViews
+          .checkout({
+            locale: ctx.locale,
+            branches: (Array.isArray(ctx.settings.locations) ? ctx.settings.locations : []).filter(
+              (loc) => loc && loc.name
+            ),
+            error: result.error,
+          })
+          .toString(),
+      });
+    }
+
+    /* Redirect after POST so a refresh does not place a second order. The order
+       id is the confirmation token: it is random and only the buyer sees it. */
+    return res.redirect(303, `/porosit/konfirmuar/${encodeURIComponent(result.order.id)}`);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/porosit/konfirmuar/:id', (req, res) => {
+  const ctx = pageContext(req);
+  const order = store.getOrder(req.params.id);
+  if (!order) {
+    return sendPage(req, res, {
+      status: 404,
+      title: '404',
+      noIndex: true,
+      body: pages.notFound({ locale: ctx.locale, categories: ctx.categories }).toString(),
+    });
+  }
+  sendPage(req, res, {
+    title: 'Porosia u regjistrua',
+    description: ctx.settings.tagline,
+    noIndex: true,
+    body: cartViews.orderPlaced({ locale: ctx.locale, order }).toString(),
   });
 });
 
