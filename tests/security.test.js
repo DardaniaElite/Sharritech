@@ -267,8 +267,56 @@ describe('transport hardening', () => {
   test('no external script or style origins are referenced', async () => {
     const client = new Client(base);
     const res = await client.get('/');
-    const external = [...res.text.matchAll(/(?:src|href)="(https?:\/\/[^"]+)"/g)].map((m) => m[1]);
-    const allowed = external.filter((url) => !/wa\.me|instagram\.com|facebook\.com/.test(url));
-    assert.deepEqual(allowed, []);
+    /* Only resources the browser *loads* matter for the third-party rule:
+       scripts, stylesheets, images, frames and media. An absolute <link
+       rel="canonical"> or og:url is metadata a crawler reads, not something the
+       browser fetches, so it is excluded — canonical URLs must be absolute. */
+    const loaded = [
+      ...res.text.matchAll(
+        /<(script|img|iframe|source|video|audio|embed)\b[^>]*?\ssrc="(https?:\/\/[^"]+)"/g
+      ),
+    ].map((m) => m[2]);
+    /* Stylesheets are the only <link> the browser fetches; rel=canonical,
+       rel=alternate and preconnect carry absolute URLs without a request. */
+    for (const m of res.text.matchAll(/<link\b[^>]*>/g)) {
+      if (!/rel="stylesheet"/.test(m[0])) continue;
+      const href = m[0].match(/\shref="(https?:\/\/[^"]+)"/);
+      if (href) loaded.push(href[1]);
+    }
+    const external = loaded.filter(
+      (url) => !/wa\.me|instagram\.com|facebook\.com/.test(url)
+    );
+    assert.deepEqual(external, []);
+  });
+
+  test('canonical and og:url are absolute', async () => {
+    const client = new Client(base);
+    for (const url of ['/', '/produkte', '/kontakt', '/produkt/' + 'nuk-ekziston']) {
+      const res = await client.get(url);
+      const canonical = res.text.match(/<link rel="canonical" href="([^"]+)"/);
+      assert.ok(canonical, `${url} must declare a canonical URL`);
+      assert.match(
+        canonical[1],
+        /^https?:\/\//,
+        `${url} canonical must be absolute, got ${canonical[1]}`
+      );
+    }
+  });
+
+  test('switching language keeps the search term, sort and page', async () => {
+    const client = new Client(base);
+    const res = await client.get('/produkte?q=samsung&sort=priceAsc&lang=en');
+    const switches = [...res.text.matchAll(/href="([^"]*lang=(?:sq|en|de)[^"]*)"/g)].map((m) =>
+      m[1].replace(/&amp;/g, '&')
+    );
+    const enToDe = switches.find((href) => href.includes('/produkte') && /[?&]lang=de$/.test(href));
+    assert.ok(enToDe, 'expected a German switch link for the catalogue');
+    assert.match(enToDe, /q=samsung/, 'search term must survive the switch');
+    assert.match(enToDe, /sort=priceAsc/, 'sort order must survive the switch');
+    assert.equal(
+      (enToDe.match(/lang=/g) || []).length,
+      1,
+      `exactly one lang parameter, got ${enToDe}`
+    );
   });
 });

@@ -65,18 +65,50 @@ function pageContext(req, extra = {}, res = null) {
     settings: { ...settings, __csrf: csrf.issue() },
     categories,
     user: req.user ? store.publicUser(req.user) : null,
-    path: req.path,
+    /* req.path drops the query string, and the language switch has to carry it:
+       without it a visitor loses their search term, sort order and page number
+       when they change language. */
+    path: req.originalUrl,
+    pathname: req.path,
     ...extra,
   };
 }
 
+/**
+ * Remove parameters that only change how a page is rendered, never which page
+ * it is.
+ *
+ * @param {string} url Request URL, possibly with a query string.
+ * @returns {string} The same URL without `perPage` or `page`.
+ */
+function stripRenderParams(url) {
+  const [pathname, search] = String(url || '/').split('?');
+  if (!search) return pathname;
+  const params = new URLSearchParams(search);
+  params.delete('perPage');
+  params.delete('page');
+  const rest = params.toString();
+  return rest ? `${pathname}?${rest}` : pathname;
+}
+
+/**
+ * Absolute origin for canonical / Open Graph URLs.
+ *
+ * Behind a proxy `req.protocol` and `req.host` are whatever the proxy says, so
+ * PUBLIC_URL wins when configured. `trust proxy` is enabled in app.js, which
+ * makes `req.protocol` honour X-Forwarded-Proto elsewhere.
+ */
+function originFor(req) {
+  return config.publicUrl || `${req.protocol}://${req.get('host')}`;
+}
+
 function sendPage(req, res, { status = 200, ...ctx }) {
-  const { locale, settings, categories, user, title, description, body, jsonLd, noIndex, path } =
+  const { locale, settings, categories, user, title, description, body, jsonLd, noIndex } =
     pageContext(req, {}, res);
   res.status(status).type('html').send(
     layout({
       locale,
-      settings,
+      settings: { ...settings, __origin: originFor(req) },
       categories,
       user,
       title: ctx.title ?? title,
@@ -84,7 +116,14 @@ function sendPage(req, res, { status = 200, ...ctx }) {
       body: ctx.body ?? body,
       jsonLd: ctx.jsonLd ?? jsonLd,
       noIndex,
-      path: path || req.originalUrl,
+      /* Canonicals identify the page, not the render options. `perPage` is an
+         export-only knob (the static build asks for the whole catalogue at once)
+         and must never appear in a canonical URL, or the exported page would
+         claim a URL no visitor can browse to. */
+      path: stripRenderParams(req.originalUrl),
+      pathname: ctx.pathname || req.path,
+      image: ctx.image || '',
+      ogType: ctx.ogType || 'website',
     }).toString()
   );
 }
@@ -268,6 +307,8 @@ router.get('/produkt/:slug', (req, res) => {
         categories: ctx.categories,
       })
       .toString(),
+    image: product.image || '',
+    ogType: 'product',
     jsonLd: {
       '@context': 'https://schema.org',
       '@type': 'Product',
@@ -363,7 +404,7 @@ router.get('/rreth-nesh', (req, res) => {
 /* ---------------------------------------------------------- robots/sitemap */
 
 router.get('/sitemap.xml', (req, res) => {
-  const base = config.publicUrl || `${req.protocol}://${req.get('host')}`;
+  const base = originFor(req);
   const store_ = db.read();
   const urls = ['/', '/produkte', '/kontakt', '/rreth-nesh']
     .map((path) => `<url><loc>${base}${path}</loc></url>`)
@@ -386,7 +427,7 @@ router.get('/sitemap.xml', (req, res) => {
 });
 
 router.get('/robots.txt', (req, res) => {
-  const base = config.publicUrl || `${req.protocol}://${req.get('host')}`;
+  const base = originFor(req);
   res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: ${base}/sitemap.xml\n`);
 });
 

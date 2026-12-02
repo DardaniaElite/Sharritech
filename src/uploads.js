@@ -82,13 +82,46 @@ function makeUploader() {
  * ourselves — never the client's original file.
  */
 async function persist(buffer) {
-  if (!sniff(buffer)) {
+  const signature = sniff(buffer);
+  if (!signature) {
     throw Object.assign(new Error('Skedari nuk është foto e vlefshme.'), { status: 400 });
   }
+
+  /* Reject absurd pixel counts before sharp allocates anything.
+   *
+   * A few kilobytes of PNG header can declare 30000x30000 pixels; decoding it
+   * needs gigabytes of memory. sharp's own limitInputPixels also catches this,
+   * but it throws a bare Error that surfaced as a 500. Checking here means the
+   * admin gets a 400 that explains the problem, and the heap is never touched.
+   * Images whose dimensions cannot be read are still passed to sharp, which
+   * fails cleanly on genuinely broken files. */
+  const size = dimensions(buffer, signature);
+  if (size && size.width * size.height > config.uploads.maxPixels) {
+    throw Object.assign(
+      new Error(
+        `Foto është shumë e madhe (${size.width}×${size.height}). Kufiri është ${Math.round(
+          Math.sqrt(config.uploads.maxPixels)
+        )}×${Math.round(Math.sqrt(config.uploads.maxPixels))} piksel.`
+      ),
+      { status: 400 }
+    );
+  }
+
   ensureUploadDir();
   const base = `${Date.now().toString(36)}-${crypto.randomBytes(5).toString('hex')}`;
-  const result = await image.optimizeBuffer(buffer, base);
-  return result.path;
+  try {
+    const result = await image.optimizeBuffer(buffer, base);
+    return result.path;
+  } catch (err) {
+    /* Anything the decoder refuses is a bad upload, not a server fault: the
+       file arrived from the client and failed our format requirements. */
+    if (err && err.status) throw err;
+    logger.warn({ message: err.message }, 'image re-encode rejected an upload');
+    throw Object.assign(
+      new Error('Fotoja nuk mund të përpunohej. Provoni një foto tjetër (JPG ose PNG).'),
+      { status: 400 }
+    );
+  }
 }
 
 function remove(publicPath) {

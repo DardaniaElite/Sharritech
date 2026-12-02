@@ -13,6 +13,12 @@
 
 const fs = require('fs');
 const path = require('path');
+
+// This script prints its own summary; keep the request log out of it, and do
+// not let the render loop trip the rate limiter.
+process.env.LOG_LEVEL = process.env.LOG_LEVEL || 'error';
+process.env.RATE_LIMIT = 'false';
+
 const { createApp } = require('../src/app');
 const db = require('../src/db');
 const config = require('../src/config');

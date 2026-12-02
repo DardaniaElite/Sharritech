@@ -55,9 +55,20 @@ function setFlash(res, type, message) {
   });
 }
 
+/**
+ * Secret used to sign flash cookies.
+ *
+ * This previously called `csrf.issue()`, which returns a *timestamp token*
+ * ("<clock>.<signature>"), not a secret: the value changed on every call and was
+ * not random. It now derives a stable, random key per process from the
+ * configured form secret, which lives on disk (or in FORM_SECRET) and therefore
+ * survives a restart. A flash message is cosmetic — the worst a forged one can
+ * do is display text — so a per-process key is proportionate here, but it must
+ * at least be unpredictable.
+ */
 let SECRET = null;
 function req_secret() {
-  if (!SECRET) SECRET = csrf.issue();
+  if (!SECRET) SECRET = security.hashToken(`flash:${csrf.secretHex()}`);
   return SECRET;
 }
 
@@ -239,7 +250,14 @@ router.post('/logout', async (req, res) => {
 router.get('/', (req, res) => {
   const recent = store.listProducts({ perPage: 5, sort: 'newest' }).items;
   const messages = db.read().messages.slice(0, 5);
-  renderAdmin(req, res, views.dashboard, { recent, messages, missing: store.missingSetup() });
+  renderAdmin(req, res, views.dashboard, {
+    recent,
+    messages,
+    missing: store.missingSetup(),
+    /* Catalogue defects the owner can fix: duplicate barcodes and products
+       without a photo. Reported, never auto-corrected. */
+    quality: store.dataQualityReport(),
+  });
 });
 
 /* -------------------------------------------------------------- products */

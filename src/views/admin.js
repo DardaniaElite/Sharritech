@@ -159,7 +159,7 @@ function loginPage({ csrf, error, notice, username = '', locked = false }) {
 
 /* ------------------------------------------------------------- dashboard */
 
-function dashboard({ user, stats, recent, messages, missing = [] }) {
+function dashboard({ user, stats, recent, messages, missing = [], quality = null }) {
   return adminLayout({
     title: 'Përmbledhje',
     active: 'dashboard',
@@ -175,6 +175,56 @@ function dashboard({ user, stats, recent, messages, missing = [] }) {
               ${missing.map((field) => html`<span class="chip">${field.label}</span>`)}
             </div>
             <a class="btn btn-sm" href="/admin/cilesimet">Plotëso</a>
+          </div>
+        `
+        : ''}
+
+      ${quality && quality.duplicateBarcodes.length
+        ? html`
+          <div class="card-box quality-box">
+            <div class="card-box-head">
+              <h2>${raw(icon('alert', { size: 18 }))} Barkode të përsëritura</h2>
+              <span class="tag tag-warn">${quality.duplicateBarcodes.length}</span>
+            </div>
+            <div class="card-box-body">
+              <p class="muted small">
+                Këto produkte ndajnë të njëjtin barkod. Shpesh do të thotë që i njëjti
+                produkt është regjistruar dy herë, ndonjëherë me çmim tjetër.
+                Kontrolloni dhe fshini ose ndryshoni njërin.
+              </p>
+              <ul class="quality-list">
+                ${quality.duplicateBarcodes.map(
+                  (group) => html`
+                    <li>
+                      <span class="mono barcode">${group.barcode}</span>
+                      <div class="quality-pair">
+                        ${group.products.map(
+                          (item) => html`
+                            <a href="/admin/produktet/${item.id}">
+                              ${item.name}
+                              <span class="muted">· ${formatPrice(item.price) || 'pa çmim'}</span>
+                            </a>
+                          `
+                        )}
+                      </div>
+                    </li>
+                  `
+                )}
+              </ul>
+            </div>
+          </div>
+        `
+        : ''}
+
+      ${quality && quality.missingImages
+        ? html`
+          <div class="alert alert-warn alert-spread">
+            <div>
+              <strong>${quality.missingImages} produkte pa foto.</strong>
+              Në katalog ato shfaqen me një kuti boshe. Shtoni një foto për t'i
+              bërë të plotë.
+            </div>
+            <a class="btn btn-sm" href="/admin/produktet">Shiko</a>
           </div>
         `
         : ''}

@@ -277,3 +277,41 @@ describe('thumbnail lookup', () => {
     assert.equal(image.thumbFor('/uploads/nothing-here.webp'), '/uploads/nothing-here.webp');
   });
 });
+
+describe('pixel bombs', () => {
+  /* A few hundred bytes of PNG header can declare a 30000x30000 canvas; decoding
+     it needs gigabytes. This was previously answered with a 500 because sharp's
+     own limit throws a bare Error. It must be a 400 that names the problem. */
+  test('a header that declares an impossible canvas is rejected as a bad upload', async () => {
+    const tiny = await sharp({
+      create: { width: 1, height: 1, channels: 3, background: '#ffffff' },
+    })
+      .png()
+      .toBuffer();
+
+    const bomb = Buffer.from(tiny);
+    bomb.writeUInt32BE(30000, 16); // IHDR width
+    bomb.writeUInt32BE(30000, 20); // IHDR height
+
+    await assert.rejects(
+      () => uploads.persist(bomb),
+      (err) => {
+        assert.equal(err.status, 400, 'a bad upload is the client’s fault, not a 500');
+        assert.match(err.message, /30000×30000/, 'the message states the real size');
+        return true;
+      }
+    );
+  });
+
+  test('an unreadable image is reported as a bad upload, not a server error', async () => {
+    // Correct PNG magic bytes, garbage afterwards: passes sniffing, fails decode.
+    const broken = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.alloc(64, 0x00),
+    ]);
+    await assert.rejects(
+      () => uploads.persist(broken),
+      (err) => err.status === 400
+    );
+  });
+});

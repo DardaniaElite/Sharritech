@@ -512,6 +512,53 @@ p { text-wrap: pretty; }
 }
 .catalog-count strong { color: var(--ink-900); font-variant-numeric: tabular-nums; }
 
+/* --------------------------------------------------- admin data quality */
+.quality-box { border-color: var(--warn-100); }
+.quality-box .card-box-head { background: var(--warn-100); border-radius: var(--r-lg) var(--r-lg) 0 0; }
+.quality-box .card-box-head h2 { display: flex; align-items: center; gap: 8px; color: #92400e; }
+.quality-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
+.quality-list li {
+  display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap;
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+.quality-list .barcode { font-size: 0.82rem; color: var(--ink-600); flex-shrink: 0; }
+.quality-pair { display: grid; gap: 4px; flex: 1; min-width: 220px; }
+.quality-pair a { font-size: 0.88rem; font-weight: 600; color: var(--ink-800); }
+.quality-pair a:hover { color: var(--brand-600); }
+
+/* --------------------------------------------------------- catalog search
+   A search field inside the catalogue, not only in the header. The header box
+   is hidden on phones, and filtering 235 products should not require opening a
+   menu first. Works without JS: it is a plain GET form to the same page. */
+.catalog-search {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 18px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-full); box-shadow: var(--shadow-xs);
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.catalog-search:focus-within {
+  border-color: var(--brand-300); box-shadow: var(--ring);
+}
+.catalog-search .icon {
+  display: grid; place-items: center; padding-left: 10px; color: var(--ink-400);
+}
+.catalog-search input[type='search'] {
+  flex: 1; min-width: 0; border: 0; background: transparent;
+  padding: 10px 4px; font-size: 0.94rem; color: var(--text);
+}
+.catalog-search input[type='search']:focus { outline: none; }
+.catalog-search input[type='search']::-webkit-search-cancel-button { cursor: pointer; }
+.catalog-search .btn { flex-shrink: 0; }
+.catalog-search .clear {
+  flex-shrink: 0; padding: 0 12px; min-height: 38px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--r-full); color: var(--ink-500); font-weight: 600;
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.catalog-search .clear:hover { color: var(--err-500); background: var(--err-100); }
+
 /* ----------------------------------------------------------- pagination */
 .pagination { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 40px 0 8px; flex-wrap: wrap; }
 .pagination a, .pagination span {
@@ -688,6 +735,10 @@ p { text-wrap: pretty; }
 }
 
 @media (max-width: 720px) {
+  /* The header search box collapses, but search must stay reachable: the
+     catalogue carries its own search field (see .catalog-search), and the
+     drawer repeats it. Hiding it here alone left phones with no search at all
+     except inside a closed menu. */
   .search-box { display: none; }
   .brand-tag { display: none; }
   .product-grid { grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 12px; }

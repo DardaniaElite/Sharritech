@@ -5,7 +5,7 @@
  * Server-rendered so pages work without JS and are instantly crawlable.
  */
 
-const { html, raw, telHref, waHref, isDialable, safeUrl } = require('./helpers');
+const { html, raw, localeHref, telHref, waHref, isDialable, safeUrl } = require('./helpers');
 const { icon } = require('./icons');
 const { t } = require('../i18n');
 
@@ -26,7 +26,7 @@ function brandLink(settings, locale) {
   const [first, second] = splitBrand(name);
   const mark = name.replace(/\s+/g, '').slice(0, 2).toUpperCase();
   return html`
-    <a href="/${locale === 'sq' ? '' : `?lang=${locale}`}" class="brand">
+    <a href="${localeHref('/', locale)}" class="brand">
       <span class="brand-mark">${mark}</span>
       <span class="brand-text">
         <span class="brand-name">${first}<em>${second}</em></span>
@@ -36,43 +36,53 @@ function brandLink(settings, locale) {
   `;
 }
 
+/**
+ * Language picker. Each link keeps the current path *and* its query string, so
+ * switching language never loses a search term, a sort order or a page number.
+ * `localeHref` replaces any existing `lang` parameter rather than appending a
+ * second one, which previously produced `?lang=en&lang=de`.
+ */
 function languageSwitch(locale, path) {
   const labels = { sq: 'SQ', en: 'EN', de: 'DE' };
   return html`
-    <div class="lang-switch" role="group" aria-label="Language">
+    <div class="lang-switch" role="group" aria-label="${t(locale, 'a11y.language')}">
       ${Object.entries(labels).map(
-        ([code, label]) => html`<a href="${path}${path.includes('?') ? '&' : '?'}lang=${code}"
+        ([code, label]) => html`<a href="${localeHref(path, code)}"
           aria-current="${locale === code ? 'true' : 'false'}"
-          hreflang="${code}" lang="${code}">${label}</a>`
+          hreflang="${code}" lang="${code}"
+          aria-label="${t(code, 'a11y.language')}: ${code.toUpperCase()}">${label}</a>`
       )}
     </div>
   `;
 }
 
-function header({ settings, locale, path, categories, user }) {
+function header({ settings, locale, path, pathname, categories, user }) {
   const tr = (key) => t(locale, key);
+  /* `path` carries the query string so the language switch can preserve it;
+     `pathname` is the bare route and is what active-navigation compares. */
+  const here = pathname || String(path || '/').split('?')[0];
   const navCats = (categories || []).slice(0, CATEGORY_NAV_LIMIT);
   const searchValue = '';
 
   return html`
-    <a class="skip-link" href="#main">${tr('nav.home')} ↓</a>
+    <a class="skip-link" href="#main">${tr('a11y.skip')}</a>
     <header class="site-header">
       <div class="container header-inner">
         ${brandLink(settings, locale)}
 
-        <nav class="nav" aria-label="Main">
-          <a href="/${locale === 'sq' ? '' : `?lang=${locale}`}"
-             ${raw(path === '/' ? 'aria-current="page"' : '')}>${tr('nav.home')}</a>
-          <a href="/produkte${locale === 'sq' ? '' : `?lang=${locale}`}"
-             ${raw(path.startsWith('/produkte') ? 'aria-current="page"' : '')}>${tr('nav.products')}</a>
+        <nav class="nav" aria-label="${tr('a11y.mainNav')}">
+          <a href="${localeHref('/', locale)}"
+             ${raw(here === '/' ? 'aria-current="page"' : '')}>${tr('nav.home')}</a>
+          <a href="${localeHref('/produkte', locale)}"
+             ${raw(here.startsWith('/produkte') ? 'aria-current="page"' : '')}>${tr('nav.products')}</a>
           ${navCats.map((cat) => {
             const name = locale === 'en' && cat.nameEn ? cat.nameEn : locale === 'de' && cat.nameDe ? cat.nameDe : cat.name;
-            const href = `/kategoria/${cat.slug}${locale === 'sq' ? '' : `?lang=${locale}`}`;
+            const href = localeHref(`/kategoria/${cat.slug}`, locale);
             return html`<a href="${href}"
-              ${raw(path === `/kategoria/${cat.slug}` ? 'aria-current="page"' : '')}>${name}</a>`;
+              ${raw(here === `/kategoria/${cat.slug}` ? 'aria-current="page"' : '')}>${name}</a>`;
           })}
-          <a href="/kontakt${locale === 'sq' ? '' : `?lang=${locale}`}"
-             ${raw(path.startsWith('/kontakt') ? 'aria-current="page"' : '')}>${tr('nav.contact')}</a>
+          <a href="${localeHref('/kontakt', locale)}"
+             ${raw(here.startsWith('/kontakt') ? 'aria-current="page"' : '')}>${tr('nav.contact')}</a>
         </nav>
 
         <div class="header-tools">
@@ -97,14 +107,14 @@ function header({ settings, locale, path, categories, user }) {
 
     <div class="drawer" id="drawer" data-open="false" hidden>
       <div class="drawer-backdrop" data-close-drawer></div>
-      <aside class="drawer-panel" role="dialog" aria-modal="true" aria-label="${tr('nav.menu')}">
+      <aside class="drawer-panel" role="dialog" aria-modal="true" aria-label="${tr('a11y.menu')}">
         <div class="drawer-head">
           ${brandLink(settings, locale)}
-          <button class="icon-btn" type="button" data-close-drawer aria-label="Close">
+          <button class="icon-btn" type="button" data-close-drawer aria-label="${tr('a11y.close')}">
             ${raw(icon('close', { size: 20 }))}
           </button>
         </div>
-        <nav class="drawer-nav" aria-label="Mobile">
+        <nav class="drawer-nav" aria-label="${tr('a11y.menu')}">
           <a href="/${locale === 'sq' ? '' : `?lang=${locale}`}">${tr('nav.home')}</a>
           <a href="/produkte${locale === 'sq' ? '' : `?lang=${locale}`}">${tr('nav.products')}</a>
           ${(categories || []).map((cat) => {
@@ -191,11 +201,23 @@ function footer({ settings, locale, categories }) {
  */
 function layout(ctx) {
   const {
-    title, description = '', locale = 'sq', path = '/', settings, categories = [],
+    title, description = '', locale = 'sq', path = '/', pathname = '', settings, categories = [],
     user = null, body, jsonLd = null, noIndex = false, bodyClass = '',
+    image = '', ogType = 'website',
   } = ctx;
 
   const metaDescription = description || settings.tagline || '';
+
+  /* Canonical and social URLs must be absolute. A relative <link rel=canonical>
+     is invalid and is ignored by crawlers, which made every page's canonical a
+     no-op. `settings.__origin` is the absolute origin the caller resolved from the
+     request (see sendPage); static exports pass their public origin instead. */
+  const origin = settings.__origin || '';
+  const canonical = path.startsWith('http') ? path : `${origin}${path}`;
+
+  /* Social previews need an absolute image URL too, and a product page should
+     preview the product, not the logo. */
+  const ogImage = image ? (String(image).startsWith('http') ? image : `${origin}${image}`) : '';
   return html`<!DOCTYPE html>
 <html lang="${locale}">
 <head>
@@ -204,19 +226,29 @@ function layout(ctx) {
   <title>${title ? `${title} — ${settings.brandName || 'SharriTech'}` : (settings.brandName || 'SharriTech')}</title>
   <meta name="description" content="${metaDescription}">
   ${noIndex ? raw('<meta name="robots" content="noindex, nofollow">') : ''}
-  <link rel="canonical" href="${path}">
+  <link rel="canonical" href="${canonical}">
+  <meta property="og:url" content="${canonical}">
   <link rel="stylesheet" href="/css/site.css">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <meta name="theme-color" content="#0b1120">
-  <meta property="og:type" content="website">
+  <meta property="og:type" content="${ogType}">
   <meta property="og:site_name" content="${settings.brandName || 'SharriTech'}">
   <meta property="og:title" content="${title || settings.brandName || 'SharriTech'}">
   <meta property="og:description" content="${metaDescription}">
   <meta property="og:locale" content="${locale === 'sq' ? 'sq_AL' : locale === 'de' ? 'de_DE' : 'en_GB'}">
+  ${ogImage
+    ? raw(
+        `<meta property="og:image" content="${ogImage}">` +
+          '<meta property="og:image:width" content="400">' +
+          '<meta property="og:image:height" content="400">' +
+          '<meta name="twitter:card" content="summary_large_image">' +
+          `<meta name="twitter:image" content="${ogImage}">`
+      )
+    : raw('<meta name="twitter:card" content="summary">')}
   ${jsonLd ? raw(`<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>`) : ''}
 </head>
 <body class="${bodyClass}">
-  ${header({ settings, locale, path, categories, user })}
+  ${header({ settings, locale, path, pathname, categories, user })}
   <main id="main">${raw(body)}</main>
   ${footer({ settings, locale, categories })}
   <script src="/js/site.js" defer></script>

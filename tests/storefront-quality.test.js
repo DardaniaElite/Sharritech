@@ -1,0 +1,249 @@
+'use strict';
+
+/**
+ * Storefront correctness: language switching, canonical URLs, catalogue search
+ * and the data-quality report the admin dashboard shows.
+ *
+ * Each assertion here corresponds to a defect that was reproduced against the
+ * running app before it was fixed:
+ *   - the language switch produced `/produkte?lang=en&lang=de`, which Express
+ *     parses to `['en','de']`; `normalizeLocale` rejected the array and the
+ *     visitor silently landed back in Albanian
+ *   - switching language dropped the search term, sort order and page number,
+ *     because the switch was built from `req.path` and never saw the query
+ *   - `<link rel="canonical">` was a relative path, which crawlers ignore
+ *   - the header search is hidden below 720px, leaving phones with no search
+ */
+
+const { test, describe, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sharritech-site-'));
+process.env.DATA_DIR = dir;
+process.env.UPLOAD_DIR = path.join(dir, 'uploads');
+process.env.LOG_DIR = '';
+process.env.RATE_LIMIT = 'false';
+
+const { createApp } = require('../src/app');
+const store = require('../src/store');
+const db = require('../src/db');
+const { localeHref } = require('../src/views/helpers');
+const { normalizeLocale } = require('../src/i18n');
+
+let server;
+let base;
+
+before(async () => {
+  await store.ensureSeedAdmin();
+  /* The sandbox starts empty, so create the one category the catalogue tests
+     need. Without it /kategoria/<slug> is correctly a 404. */
+  await store.createCategory(
+    { name: 'Frigoriferë', slug: 'frigorifer', description: 'Ftohtësi' },
+    'test'
+  );
+  server = createApp().listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  if (server) await new Promise((resolve) => server.close(resolve));
+});
+
+const get = (url) => fetch(base + url);
+
+/** Every `lang=` link on a page, with HTML entities decoded. */
+function switchLinks(html) {
+  return [...html.matchAll(/href="([^"]*lang=(?:sq|en|de)[^"]*)"/g)].map((m) =>
+    m[1].replace(/&amp;/g, '&')
+  );
+}
+
+describe('localeHref', () => {
+  test('Albanian is the bare path, because it is the default locale', () => {
+    assert.equal(localeHref('/produkte', 'sq'), '/produkte');
+    assert.equal(localeHref('/produkte?lang=de', 'sq'), '/produkte');
+  });
+
+  test('an existing lang parameter is replaced, never appended', () => {
+    // This is exactly the shape that used to break the third switch in a row.
+    assert.equal(localeHref('/produkte?lang=en', 'de'), '/produkte?lang=de');
+    assert.equal(localeHref('/produkte?lang=de&lang=en', 'en'), '/produkte?lang=en');
+  });
+
+  test('search, sort and every other parameter survive the switch', () => {
+    const href = localeHref('/produkte?q=samsung&sort=priceAsc&page=2&lang=en', 'de');
+    const params = new URL(href, 'http://x').searchParams;
+    assert.equal(params.get('q'), 'samsung');
+    assert.equal(params.get('sort'), 'priceAsc');
+    assert.equal(params.get('page'), '2');
+    assert.equal(params.get('lang'), 'de');
+    assert.equal(params.getAll('lang').length, 1);
+  });
+
+  test('a path with no query string still works', () => {
+    assert.equal(localeHref('/', 'de'), '/?lang=de');
+    assert.equal(localeHref('/', 'sq'), '/');
+  });
+});
+
+describe('language switching, end to end', () => {
+  test('a duplicate lang parameter is not what the app produces', async () => {
+    const html = await (await get('/produkte?q=samsung&sort=priceAsc&lang=en')).text();
+    for (const href of switchLinks(html)) {
+      assert.ok(
+        (href.match(/lang=/g) || []).length <= 1,
+        `switch link carries more than one lang parameter: ${href}`
+      );
+    }
+  });
+
+  test('switching EN → DE actually renders German', async () => {
+    const first = await (await get('/produkte?lang=en')).text();
+    assert.match(first, /<html lang="en"/);
+
+    const toGerman = switchLinks(first).find((href) => /[?&]lang=de$/.test(href));
+    assert.ok(toGerman, 'expected a German switch link');
+
+    const second = await (await get(toGerman)).text();
+    assert.match(second, /<html lang="de"/, 'the page must render in German');
+    assert.match(second, /Produkte suchen/, 'German chrome, not Albanian');
+  });
+
+  test('a search term and sort order are still applied after switching language', async () => {
+    const before = await (await get('/produkte?q=vivax&sort=priceAsc&lang=sq')).text();
+    const beforeCount = (before.match(/class="product-card"/g) || []).length;
+
+    const toEnglish = switchLinks(before).find(
+      (href) => href.includes('/produkte') && /[?&]lang=en$/.test(href)
+    );
+    assert.ok(toEnglish, 'expected an English switch link');
+    assert.match(toEnglish, /q=vivax/);
+
+    const after = await (await get(toEnglish)).text();
+    const afterCount = (after.match(/class="product-card"/g) || []).length;
+    assert.equal(
+      afterCount,
+      beforeCount,
+      'the same products must be listed after switching language'
+    );
+    assert.match(
+      after,
+      /value="vivax"/,
+      'the catalogue search box must still contain the search term'
+    );
+  });
+});
+
+describe('canonical and social metadata', () => {
+  test('canonical URLs are absolute', async () => {
+    for (const url of ['/', '/produkte', '/kontakt', '/rreth-nesh']) {
+      const html = await (await get(url)).text();
+      const canonical = html.match(/<link rel="canonical" href="([^"]+)"/);
+      assert.ok(canonical, `${url} must declare a canonical URL`);
+      assert.match(canonical[1], /^https?:\/\//, `${url}: ${canonical[1]}`);
+    }
+  });
+
+  test('render options are stripped from the canonical URL', async () => {
+    const paginated = await (await get('/produkte?page=3&perPage=10')).text();
+    const canonical = paginated.match(/<link rel="canonical" href="([^"]+)"/)[1];
+    assert.doesNotMatch(canonical, /perPage/);
+    assert.doesNotMatch(canonical, /[?&]page=/);
+  });
+
+  test('og:url matches the canonical', async () => {
+    const html = await (await get('/produkte')).text();
+    const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)[1];
+    const ogUrl = html.match(/<meta property="og:url" content="([^"]+)"/)[1];
+    assert.equal(ogUrl, canonical);
+  });
+
+  test('a product page previews its photo, not the logo', async () => {
+    const withPhoto = db.read().products.find((p) => p.image && !p.hidden);
+    if (!withPhoto) return; // an empty catalogue has nothing to assert
+
+    const html = await (await get(`/produkt/${withPhoto.slug}`)).text();
+    const image = html.match(/<meta property="og:image" content="([^"]+)"/);
+    assert.ok(image, 'a product with a photo must expose og:image');
+    assert.match(image[1], /^https?:\/\//, 'og:image must be absolute');
+    assert.match(html, /<meta property="og:type" content="product">/);
+  });
+
+  test('a page without a photo still gets a valid twitter card', async () => {
+    const html = await (await get('/kontakt')).text();
+    assert.match(html, /<meta name="twitter:card" content="summary">/);
+  });
+});
+
+describe('catalogue search', () => {
+  test('the catalogue carries its own search field', async () => {
+    const html = await (await get('/produkte')).text();
+    assert.match(html, /<form class="catalog-search"/);
+    assert.match(html, /id="catalog-q"/, 'the field must have a label target');
+    assert.match(html, /<label class="sr-only" for="catalog-q">/);
+  });
+
+  test('searching inside a category keeps the category filter', async () => {
+    const html = await (await get('/kategoria/frigorifer?q=samsung')).text();
+    const start = html.indexOf('<form class="catalog-search"');
+    assert.ok(start > -1, 'the catalogue must render a search form');
+    const form = html.slice(start, html.indexOf('</form>', start));
+    assert.match(form, /name="category" value="frigorifer"/);
+  });
+
+  test('a query with no matches renders the empty state, not a blank page', async () => {
+    const html = await (await get('/produkte?q=zzzznotathingatall')).text();
+    assert.match(html, /class="empty-state"/);
+    assert.equal((html.match(/class="product-card"/g) || []).length, 0);
+  });
+
+  test('a clear control appears only when a filter is active', async () => {
+    const plain = await (await get('/produkte')).text();
+    assert.doesNotMatch(plain, /class="clear"/);
+    const filtered = await (await get('/produkte?q=vivax')).text();
+    assert.match(filtered, /class="clear"/);
+  });
+});
+
+describe('normalizeLocale', () => {
+  test('rejects an array instead of silently defaulting', () => {
+    // The old bug in one line: an array is what Express produced for a
+    // duplicated ?lang= parameter, and it fell through to Albanian.
+    assert.equal(normalizeLocale(['en', 'de']), 'sq');
+    assert.equal(normalizeLocale('de'), 'de');
+    assert.equal(normalizeLocale('DE'), 'de', 'case is normalised, not rejected');
+    assert.equal(normalizeLocale(' en '), 'sq', 'surrounding spaces are not trimmed');
+  });
+});
+
+describe('data quality report', () => {
+  test('reports duplicate barcodes with the products that share them', async () => {
+    await store.createProduct(
+      { name: 'Alpha Test Widget', price: 10, barcode: '9990001112223', categoryId: '' },
+      'test'
+    );
+    await store.createProduct(
+      { name: 'Beta Test Widget', price: 12, barcode: '9990001112223', categoryId: '' },
+      'test'
+    );
+
+    const report = store.dataQualityReport();
+    const group = report.duplicateBarcodes.find((g) => g.barcode === '9990001112223');
+    assert.ok(group, 'the shared barcode must be reported');
+    assert.equal(group.products.length, 2);
+    assert.deepEqual(
+      group.products.map((p) => p.name).sort(),
+      ['Alpha Test Widget', 'Beta Test Widget']
+    );
+  });
+
+  test('the report never mutates the catalogue', () => {
+    const before = JSON.stringify(db.read().products);
+    store.dataQualityReport();
+    assert.equal(JSON.stringify(db.read().products), before);
+  });
+});

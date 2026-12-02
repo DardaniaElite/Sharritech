@@ -92,6 +92,10 @@ const config = {
   uploads: {
     maxBytes: int(process.env.MAX_UPLOAD_MB, 8) * 1024 * 1024,
     maxFiles: int(process.env.MAX_UPLOAD_FILES, 6),
+    // Pixel ceiling, checked from the file header before sharp decodes anything.
+    // 40 MP covers every phone and DSLR a shop will ever upload; a 30000x30000
+    // "decompression bomb" is rejected without allocating its pixels.
+    maxPixels: int(process.env.MAX_IMAGE_PIXELS, 40_000_000),
     // Sharp-free validation: we sniff magic numbers instead of trusting mimetypes.
     allowed: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'],
   },

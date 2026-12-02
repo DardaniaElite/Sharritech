@@ -150,9 +150,16 @@ async function main() {
       }
     }
 
-    // scripts/styles must be local
-    for (const src of extract(html, /<(?:script|img|link)[^>]+(?:src|href)="(https?:\/\/[^"]+)"/g)) {
-      external.add(src);
+    /* Scripts, photos and stylesheets must be local. A self-referencing
+       absolute URL is not "external" — canonical and og:url are rendered as
+       absolute addresses on purpose, and they are the page's own address. */
+    for (const src of extract(html, /<(?:script|img|source)[^>]+\ssrc="(https?:\/\/[^"]+)"/g)) {
+      if (!src.startsWith(BASE)) external.add(src);
+    }
+    for (const tag of html.match(/<link\b[^>]*>/g) || []) {
+      if (!/rel="stylesheet"/.test(tag)) continue;
+      const href = tag.match(/\shref="(https?:\/\/[^"]+)"/);
+      if (href && !href[1].startsWith(BASE)) external.add(href[1]);
     }
     if (/src="http:\/\//.test(html)) add('error', `${url}: insecure http:// resource (mixed content)`);
   }

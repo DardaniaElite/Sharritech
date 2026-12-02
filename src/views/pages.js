@@ -149,6 +149,7 @@ function catalog({ locale, categories, list, activeCategory, q, sort, basePath, 
 
   return html`
     ${c.pageHead({
+      locale,
       title: heading,
       subtitle: q
         ? `${t(locale, 'common.results')}: “${q}”`
@@ -160,6 +161,7 @@ function catalog({ locale, categories, list, activeCategory, q, sort, basePath, 
     <section class="section pt-0">
       <div class="container">
         <h2 class="sr-only">${t(locale, 'home.hero.cta')}</h2>
+        ${c.catalogSearch({ locale, q, params, basePath })}
         ${c.toolbar({
           locale,
           total: list.total,
@@ -182,6 +184,7 @@ function catalog({ locale, categories, list, activeCategory, q, sort, basePath, 
           pages: list.pages,
           basePath,
           params,
+          locale,
         })}
       </div>
     </section>
@@ -328,6 +331,7 @@ function contact({ locale, settings, sent, error }) {
   const suffix = c.langSuffix(locale);
   return html`
     ${c.pageHead({
+      locale,
       title: t(locale, 'contact.title'),
       subtitle: t(locale, 'contact.sub'),
       crumbs: [{ label: t(locale, 'nav.home'), href: `/${suffix}` }, { label: t(locale, 'nav.contact') }],
@@ -428,6 +432,7 @@ function about({ locale, settings, stats }) {
 
   return html`
     ${c.pageHead({
+      locale,
       title: t(locale, 'about.title'),
       crumbs: [{ label: t(locale, 'nav.home'), href: `/${suffix}` }, { label: t(locale, 'nav.about') }],
     })}
