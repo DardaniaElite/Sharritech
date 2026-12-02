@@ -1,5 +1,20 @@
 # Delivering SharriTech to another GitHub account
 
+> **The fastest route is the script.** `deliver/deliver.sh` does everything below
+> in one command:
+>
+> ```bash
+> git clone https://github.com/DardaniaElite/Sharritech.git
+> cd Sharritech && git checkout main
+> ./deliver/deliver.sh <target-account> <repo-name>
+> ```
+>
+> It mirrors the full history, pushes branches and tags only (a `--mirror` push
+> would also create junk `refs/remotes/origin/*` entries), rebuilds the export
+> for the new address, and prints the two remaining clicks. The manual steps
+> below are what it automates.
+
+
 Everything is ready on my side. There are two ways to move it, and you should
 pick based on one question: **does the other account need to be the owner of the
 live site, or just have a copy?**
