@@ -11,23 +11,17 @@ const { t } = require('../i18n');
 
 const CATEGORY_NAV_LIMIT = 6;
 
-/** Brand link that respects the current locale. */
-function splitBrand(name) {
-  const clean = String(name || 'SharriTech').trim();
-  const match = clean.match(/^(.*?)(Tech|tech|TEK|Tech\.?)$/);
-  if (match && match[1].length >= 2) return [match[1], match[2]];
-  if (clean.length > 6) return [clean.slice(0, clean.length - 4), clean.slice(-4)];
-  return [clean, ''];
-}
-
-/** Brand link that respects the current locale. */
+/** Brand link with an animated, accessible SharriTech symbol. */
 function brandLink(settings, locale) {
   const name = settings.brandName || 'SharriTech';
-  const [first, second] = splitBrand(name);
-  const mark = name.replace(/\s+/g, '').slice(0, 2).toUpperCase();
+  const clean = String(name).trim();
+  const splitAt = clean.toLowerCase().lastIndexOf('tech');
+  const first = splitAt > 1 ? clean.slice(0, splitAt) : clean;
+  const second = splitAt > 1 ? clean.slice(splitAt) : '';
+  const mark = "<svg class=\"brand-mark-svg\" viewBox=\"0 0 48 48\" aria-hidden=\"true\" focusable=\"false\">\n  <defs><linearGradient id=\"sharriMarkGradient\" x1=\"7\" y1=\"7\" x2=\"41\" y2=\"41\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#8BC5FF\"/><stop offset=\".52\" stop-color=\"#4388F5\"/><stop offset=\"1\" stop-color=\"#765CF4\"/></linearGradient></defs>\n  <rect class=\"brand-mark-bg\" x=\"1\" y=\"1\" width=\"46\" height=\"46\" rx=\"14\"/>\n  <path class=\"brand-mark-ridge\" d=\"M9 31.5 17.4 15l6.1 11.3 5.4-9.1 10.1 14.3\" fill=\"none\" stroke=\"url(#sharriMarkGradient)\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n  <path class=\"brand-mark-spark\" d=\"m29.4 8.8-2.1 6.1 5.1-1.1-4.2 7.1\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n  <circle class=\"brand-mark-orbit\" cx=\"37.4\" cy=\"10.8\" r=\"2\" fill=\"#8BC5FF\"/>\n</svg>";
   return html`
-    <a href="/${locale === 'sq' ? '' : `?lang=${locale}`}" class="brand">
-      <span class="brand-mark">${mark}</span>
+    <a href="/${locale === 'sq' ? '' : `?lang=${locale}`}" class="brand" aria-label="${name} — ${settings.tagline || 'Technology and home appliances'}">
+      ${raw(mark)}
       <span class="brand-text">
         <span class="brand-name">${first}<em>${second}</em></span>
         <span class="brand-tag">${settings.tagline || ''}</span>
@@ -35,7 +29,6 @@ function brandLink(settings, locale) {
     </a>
   `;
 }
-
 function languageSwitch(locale, path) {
   const labels = { sq: 'SQ', en: 'EN', de: 'DE' };
   return html`
