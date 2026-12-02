@@ -15,9 +15,9 @@ Online store for electronics and home appliances, with an Albanian admin panel.
 | **Admin panel** | `/admin` — products, photos, categories, messages, settings, password |
 | **Products** | 235 imported from the old site, with prices, warranties, barcodes and specs |
 | **Backend** | Node.js + Express, JSON data store, zero native DB dependencies |
-| **Photos** | Drag-and-drop upload → auto-rotated, resized to 1400px, converted to WebP + thumbnails |
+| **Photos** | Drag-and-drop upload → auto-rotated, cropped to a square white canvas with the product centred, converted to WebP + thumbnails |
 | **Security** | Hashed passwords, session rotation, CSRF, brute-force lockout, CSP, upload re-encoding |
-| **Tests** | 49 automated tests (storefront, admin CRUD, security) + 4 audit scripts |
+| **Tests** | 61 automated tests (storefront, admin CRUD, orders, security) + 4 audit scripts |
 
 ---
 

@@ -162,6 +162,34 @@ Put any HTTPS terminator (Caddy, Traefik, Nginx) in front.
 
 ---
 
+## Option E — GitHub Pages (showcase only, no admin)
+
+The public storefront is also published as a static export to the repository
+root, which is what GitHub Pages serves. There is no Node process there, so
+there is no admin panel, no contact-form delivery and no per-visitor language
+negotiation — but every page and photo works.
+
+```bash
+SITE_BASE='/Sharritech' \
+PUBLIC_SITE='https://<user>.github.io/Sharritech' \
+node scripts/build-static.js --publish-root
+```
+
+Two things to know, because both are easy to get wrong:
+
+* **Photos are published twice.** `uploads/` is git-ignored runtime content, so
+  the export copies it to `media/` and rewrites every photo URL to point there.
+  `media/` is committed; `uploads/` never is. The build fails if the catalogue
+  references a photo that is not in `uploads/`.
+* **The export writes at the repository root**, not into a `dist/` folder, so
+  `main` must always contain the built HTML. Merging a branch that has none
+  would blank the live site.
+
+Photos in `media/` are downscaled to 900 px (520 px thumbnails) because that is
+all the layout ever displays; the 1400 px master stays in `uploads/`.
+
+---
+
 ## Upgrading
 
 ```bash

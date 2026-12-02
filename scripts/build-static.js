@@ -39,6 +39,12 @@ const BASE_RAW =
     : '/Sharritech';
 const BASE = String(BASE_RAW).replace(/\/+$/, '');
 
+/* Product photos live in uploads/, which is git-ignored runtime content: a
+   deploy must never overwrite a shop owner's new photos. The static export
+   still ships them, from a committed copy under media/ that nothing writes to
+   at runtime. */
+const MEDIA_ROOT = 'media';
+
 process.env.SITE_BASE = BASE;
 
 const db = require('../src/db');
@@ -166,13 +172,23 @@ async function main() {
     const langQuery = (locale) => (locale === 'sq' ? '' : `lang=${locale}`);
     const langFile = (base, locale) => (locale === 'sq' ? base : base.replace(/\.html$/, `-${locale}.html`));
 
+    /**
+     * Point every product-photo URL at the published media/ copy.
+     *
+     * A plain substring swap beats a per-attribute rule here: photos are
+     * referenced from src, srcset, og:image content and JSON-LD, and all of
+     * them must move together. media/ sits beside uploads/, so the base path
+     * in front of it is already correct either way.
+     */
+    const toMedia = (markup) => markup.split('/uploads/').join(`/${MEDIA_ROOT}/`);
+
     const exportPage = async (route, file, extraQuery = '') => {
       for (const locale of LOCALES) {
         const query = [extraQuery, langQuery(locale)].filter(Boolean).join('&');
         const url = query ? `${route}?${query}` : route;
         const page = await fetchHtml(url);
         if (page.status === 404) continue;
-        writePage(langFile(file, locale), rewriteUrls(page.html, locale));
+        writePage(langFile(file, locale), toMedia(rewriteUrls(page.html, locale)));
       }
     };
 
@@ -199,6 +215,31 @@ async function main() {
     writePage('robots.txt', `User-agent: *\nAllow: /\nSitemap: ${publicUrl}/sitemap.xml\n`);
 
     /* ---- assets ---- */
+    // Every photo a page points at must exist in uploads/, because the export
+    // publishes them as real files. A missing one is a broken product card on
+    // the live site, so refuse to publish.
+    const missingPhotos = [];
+    const seen = new Set();
+    for (const product of products) {
+      for (const src of product.images || []) {
+        const name = path.basename(String(src));
+        if (seen.has(name)) continue;
+        seen.add(name);
+        for (const candidate of [name, name.replace(/(\.[a-z0-9]+)$/i, '-t$1')]) {
+          if (missingPhotos.some(([n]) => n === candidate)) continue;
+          if (!fs.existsSync(path.join(ROOT, 'uploads', candidate))) {
+            missingPhotos.push([candidate, product.name]);
+          }
+        }
+      }
+    }
+    if (missingPhotos.length) {
+      console.error(`\n✖ ${missingPhotos.length} product photo(s) referenced by the catalogue are missing:`);
+      for (const [file, name] of missingPhotos.slice(0, 15)) console.error(`  ${file}  (${name})`);
+      throw new Error('catalogue references photos that are not in uploads/');
+    }
+    console.log(`Photos verified: ${seen.size} referenced image(s) present`);
+
     copyDir(path.join(ROOT, 'public', 'css'), path.join(OUT, 'css'));
     copyDir(path.join(ROOT, 'public', 'js'), path.join(OUT, 'js'));
     copyDir(path.join(ROOT, 'public', 'fonts'), path.join(OUT, 'fonts'));
@@ -207,6 +248,8 @@ async function main() {
       if (fs.existsSync(source)) fs.copyFileSync(source, path.join(OUT, file));
     }
     copyDir(path.join(ROOT, 'uploads'), path.join(OUT, 'uploads'), (name) => name !== 'originals');
+    copyDir(path.join(OUT, 'uploads'), path.join(OUT, MEDIA_ROOT));
+    await shrinkPublishedMedia(path.join(OUT, MEDIA_ROOT));
 
     writeSitemap(publicUrl);
 
@@ -231,6 +274,33 @@ async function main() {
   } finally {
     server.close();
   }
+}
+
+/**
+ * The published photos exist for cards (≤ ~300 px) and product pages (≤ ~700
+ * px), so shipping the 1400 px master to every visitor wastes bandwidth. The
+ * files in media/ are a derived copy — uploads/ keeps the master.
+ */
+async function shrinkPublishedMedia(dir) {
+  if (!fs.existsSync(dir)) return;
+  const sharp = require('sharp');
+  let saved = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.webp')) continue;
+    const file = path.join(dir, entry.name);
+    const isThumb = /-t\.webp$/.test(entry.name);
+    const width = isThumb ? 520 : 900; // 2x the widest place a photo appears
+    const before = fs.statSync(file).size;
+    const buffer = await sharp(file)
+      .resize({ width, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: isThumb ? 78 : 82, effort: 5 })
+      .toBuffer();
+    if (buffer.length < before) {
+      fs.writeFileSync(file, buffer);
+      saved += before - buffer.length;
+    }
+  }
+  console.log(`Published media optimised: saved ${(saved / 1024 / 1024).toFixed(1)} MB`);
 }
 
 /**
@@ -395,9 +465,9 @@ function publishToRoot() {
   const KEEP = new Set([
     '.git', '.gitignore', '.dockerignore', '.env.example', '.htmlvalidate.json',
     'Dockerfile', 'Procfile', 'README.md', 'docs', 'eslint.config.js', 'legacy',
-    'node_modules', 'package-lock.json', 'package.json', 'public', 'render.yaml',
-    'scripts', 'server.js', 'src', 'stylelint.config.js', 'tests', 'uploads',
-    'data', 'dist', '.github', '.arena',
+    'media', 'node_modules', 'package-lock.json', 'package.json', 'public',
+    'render.yaml', 'scripts', 'server.js', 'src', 'stylelint.config.js', 'tests',
+    'uploads', 'data', 'dist', '.github', '.arena',
   ]);
 
   let removed = 0;
