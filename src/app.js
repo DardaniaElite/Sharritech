@@ -196,8 +196,11 @@ function createApp() {
   app.use((req, res) => {
     const pages = require('./views/pages');
     const { layout } = require('./views/layout');
-    const { normalizeLocale, negotiate } = require('./i18n');
-    const locale = req.query.lang ? normalizeLocale(req.query.lang) : negotiate(req.headers['accept-language']);
+    const { normalizeLocale, DEFAULT_LOCALE } = require('./i18n');
+    // Same rule as the storefront: Albanian unless the visitor chose otherwise.
+    const locale = normalizeLocale(
+      req.query.lang || req.cookies?.st_lang || DEFAULT_LOCALE
+    );
     const settings = db.read().settings;
     res.status(404).type('html').send(
       layout({

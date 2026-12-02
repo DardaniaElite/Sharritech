@@ -136,6 +136,15 @@ function securityHeaders() {
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+
+    // HSTS: tell the browser to refuse plain HTTP for this host for a year.
+    // Only sent over HTTPS — sending it over HTTP is ignored by browsers and
+    // would break every local `npm start` session on http://localhost.
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+    const isHttps = req.secure || forwardedProto === 'https';
+    if (isHttps) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     res.setHeader(
       'Permissions-Policy',
       'camera=(), microphone=(), geolocation=(), payment=(), usb=()'

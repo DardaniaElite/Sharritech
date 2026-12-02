@@ -71,14 +71,32 @@ function rmrf(dir) {
 function rewriteUrls(html) {
   const prefix = BASE; // '' when exporting for a real server or custom domain
 
-  return html
+  // Language switcher links: on a static host, point them at the sibling file
+  // for that language instead of a ?lang= query nothing can read.
+  const localeLinks = (markup) =>
+    markup.replace(
+      /(<a\s[^>]*href=")([^"]*?)(\?lang=(sq|en|de))("[^>]*>)/g,
+      (whole, before, path, query, locale, after) => {
+        // "/" or "/Sharritech/" (the home page) becomes index[-xx].html
+        let base = path.replace(/-[a-z]{2}\.html$/, '.html');
+        if (base === '' || base.endsWith('/')) base = `${base}index.html`;
+        const target =
+          locale === 'sq' ? base : base.replace(/\.html$/, '') + `-${locale}.html`;
+        return `${before}${target}${after}`;
+      }
+    );
+
+  return localeLinks(html)
     // links and asset references
     .replace(/(href|src|action)="\/([^"]*)"/g, (match, attr, rest) => {
       // already absolute (protocol-relative) — leave alone
       if (rest.startsWith('/')) return match;
 
-      const [target, suffix] = rest.split(/(?=[?#])/);
-      const tail = suffix || '';
+      // Split the path from ?query#hash *before* deciding anything, otherwise
+      // "/?lang=en" was turned into "/?lang=en.html".
+      const match2 = /^([^?#]*)(.*)$/.exec(rest);
+      const target = match2[1];
+      const tail = match2[2] || '';
 
       if (target.startsWith('uploads/') || target.startsWith('fonts/')) {
         return `${attr}="${prefix}/${target}"`;
@@ -140,43 +158,36 @@ async function main() {
   if (hiddenCount) console.log(`${hiddenCount} hidden product(s) are not exported`);
 
   try {
-    /* ---- home ---- */
-    const home = await fetchHtml('/');
-    writePage('index.html', rewriteUrls(home.html));
+    /* ---- every page, in each language ----
+       A static host cannot read ?lang=, so each language gets its own files:
+       index.html (Albanian), index-en.html, index-de.html. js/site.js rewrites
+       the language links to point at the right sibling file. */
+    const LOCALES = ['sq', 'en', 'de'];
+    const langQuery = (locale) => (locale === 'sq' ? '' : `lang=${locale}`);
+    const langFile = (base, locale) => (locale === 'sq' ? base : base.replace(/\.html$/, `-${locale}.html`));
 
-    /* ---- catalogue, all products on one page ---- */
-    const catalog = await fetchHtml('/produkte?perPage=400');
-    writePage('produkte.html', rewriteUrls(catalog.html));
+    const exportPage = async (route, file, extraQuery = '') => {
+      for (const locale of LOCALES) {
+        const query = [extraQuery, langQuery(locale)].filter(Boolean).join('&');
+        const url = query ? `${route}?${query}` : route;
+        const page = await fetchHtml(url);
+        if (page.status === 404) continue;
+        writePage(langFile(file, locale), rewriteUrls(page.html, locale));
+      }
+    };
 
-    /* ---- one page per category ---- */
+    await exportPage('/', 'index.html');
+    await exportPage('/produkte', 'produkte.html', 'perPage=400');
+    await exportPage('/kontakt', 'kontakt.html');
+    await exportPage('/rreth-nesh', 'rreth-nesh.html');
+
     for (const category of categories) {
-      const page = await fetchHtml(`/kategoria/${category.slug}?perPage=400`);
-      if (page.status === 404) continue;
-      writePage(`kategoria/${category.slug}.html`, rewriteUrls(page.html));
+      await exportPage(`/kategoria/${category.slug}`, `kategoria/${category.slug}.html`, 'perPage=400');
     }
 
-    /* ---- one page per product ---- */
     for (const product of products) {
       if (!product.slug) continue;
-      const page = await fetchHtml(`/produkt/${encodeURIComponent(product.slug)}`);
-      if (page.status === 404) {
-        console.warn(`  ! ${product.slug} returned 404 — skipped`);
-        continue;
-      }
-      writePage(`produkt/${product.slug}.html`, rewriteUrls(page.html));
-    }
-
-    /* ---- static pages ---- */
-    for (const [route, file] of [
-      ['/kontakt', 'kontakt.html'],
-      ['/rreth-nesh', 'rreth-nesh.html'],
-    ]) {
-      try {
-        const page = await fetchHtml(route);
-        if (page.status < 400) writePage(file, rewriteUrls(page.html));
-      } catch {
-        /* optional page */
-      }
+      await exportPage(`/produkt/${encodeURIComponent(product.slug)}`, `produkt/${product.slug}.html`);
     }
 
     /* ---- 404 ---- */

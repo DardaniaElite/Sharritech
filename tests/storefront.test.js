@@ -178,3 +178,24 @@ describe('visibility', () => {
     assert.equal(page.status, 404, 'direct visit is a 404, not a broken page');
   });
 });
+
+describe('language', () => {
+  test('Albanian is the default regardless of the browser language', async () => {
+    for (const header of ['en-US,en;q=0.9', 'de-DE,de;q=0.9', 'fr-FR', '']) {
+      const res = await fetch(`${base}/`, { headers: header ? { 'accept-language': header } : {} });
+      const html = await res.text();
+      assert.match(html, /<html lang="sq"/, `Accept-Language: ${header || '(none)'} must still be Albanian`);
+    }
+  });
+
+  test('choosing a language is remembered on the next page', async () => {
+    const client = new Client(base);
+    await client.get('/?lang=de');
+    assert.equal(client.cookies.get('st_lang'), 'de', 'choice stored in a cookie');
+
+    // A later request with no ?lang= keeps German, even if the browser says otherwise.
+    client.cookies.set('accept-language', 'sq');
+    const page = await client.get('/produkte');
+    assert.match(page.text, /<html lang="de"/);
+  });
+});
