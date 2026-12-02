@@ -1,0 +1,37 @@
+# Cloudflare Pages / Workers Static Assets — response headers.
+#
+# Mirrors src/security.js so the static export is as locked down as the Node
+# app. The export has no inline <script> and no style="" attributes (checked
+# across all 774 pages), so the strict policy needs no exceptions.
+#
+# Cloudflare matches the first matching rule, first-match-wins, so the specific
+# blocks come before the catch-all.
+
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Permitted-Cross-Domain-Policies: none
+  Cross-Origin-Opener-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; manifest-src 'self'; upgrade-insecure-requests
+  # 31536000 = one year. includeSubDomains matters here: once sharri.tech is
+  # live, anything published on a subdomain should also refuse plain HTTP.
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+
+# Photos and thumbnails never change once written: the filename is the content
+# identity, so a long immutable cache is safe and makes repeat visits free.
+/media/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# CSS and JS are versioned by deploy, not by filename, so keep them short-lived
+# and always revalidate. A stale stylesheet next to fresh HTML is worse than a
+# conditional request.
+/css/*
+  Cache-Control: public, max-age=0, must-revalidate
+/js/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Fonts are static artefacts.
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable

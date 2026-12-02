@@ -325,6 +325,11 @@ function productDetail({ locale, settings, product, related, categories }) {
                         <b>${loc.name}</b>
                         ${loc.address ? html`<span class="muted"> — ${loc.address}</span>` : ''}
                         ${loc.hours ? html`<div class="tiny muted">${t(locale, 'contact.hours')}: ${loc.hours}</div>` : ''}
+                        ${loc.address
+                          ? html`<a class="link tiny"
+                                   href="${mapLink(loc)}"
+                                   target="_blank" rel="noopener noreferrer">${raw(icon('pin', { size: 13 }))} ${t(locale, 'product.showOnMap')}</a>`
+                          : ''}
                       </li>
                     `
                   )}
@@ -356,7 +361,7 @@ function productDetail({ locale, settings, product, related, categories }) {
             <p>${t(locale, 'product.contactText')}</p>
             <div class="row">
               <a class="btn btn-white" href="/kontakt${suffix}">${t(locale, 'nav.contact')}</a>
-              ${settings.email ? html`<a class="btn btn-light" href="mailto:${settings.email}?subject=${encodeURIComponent(name)}">${raw(icon('mail', { size: 17 }))} ${settings.email}</a>` : ''}
+
             </div>
           </div>
         </div>
@@ -377,6 +382,44 @@ function productDetail({ locale, settings, product, related, categories }) {
 }
 
 /* --------------------------------------------------------------- contact */
+
+/**
+ * A Google Maps search URL for a branch.
+ *
+ * Search rather than a pinned coordinate: the shop's address is a street
+ * address a visitor would type themselves, and a search resolves it even if the
+ * pin were slightly off. It also works with no API key, which the embedded map
+ * below relies on too.
+ */
+function mapQuery(loc) {
+  return encodeURIComponent(`${loc.name || ''} ${loc.address || ''}`.trim());
+}
+
+function mapLink(loc) {
+  return `https://www.google.com/maps/search/?api=1&query=${mapQuery(loc)}`;
+}
+
+/**
+ * A map on the page itself, so a visitor sees where the shop is without
+ * leaving. Google's embed endpoint takes a `q=` search and returns a full map
+ * for it, so no API key is needed for this.
+ *
+ * The iframe is lazy-loaded and has a fixed aspect ratio: it sits below the
+ * fold on the contact page, and a map that loads eagerly would compete with the
+ * photos for bandwidth on a phone.
+ */
+function mapEmbed(loc, locale) {
+  const label = t(locale, 'contact.mapLabel');
+  return html`
+    <div class="location-map-frame">
+      <iframe
+        src="https://maps.google.com/maps?q=${mapQuery(loc)}&output=embed&hl=${locale}"
+        title="${label}"
+        loading="lazy"
+        referrerpolicy="no-referrer-when-downgrade"
+        allowfullscreen></iframe>
+    </div>`;
+}
 
 function contact({ locale, settings, sent, error, values = {} }) {
   /* Re-render what the visitor typed when their message is rejected. Wiping the
@@ -458,13 +501,6 @@ function contact({ locale, settings, sent, error, values = {} }) {
                   <div><div class="tiny muted">WhatsApp</div><b>${settings.whatsapp}</b></div>
                 </a>`
               : ''}
-            ${settings.email
-              ? html`
-                <a class="panel row-mid" href="mailto:${settings.email}">
-                  <span class="ic-tile">${raw(icon('mail', { size: 19 }))}</span>
-                  <div><div class="tiny muted">${t(locale, 'contact.email')}</div><b>${settings.email}</b></div>
-                </a>`
-              : ''}
             ${settings.address
               ? html`
                 <div class="panel row-mid">
@@ -510,10 +546,9 @@ function contact({ locale, settings, sent, error, values = {} }) {
                         </dl>
                         ${loc.address
                           ? html`
+                            ${mapEmbed(loc, locale)}
                             <a class="btn btn-ghost location-map"
-                               href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                                 `${loc.name} ${loc.address}`
-                               )}"
+                               href="${mapLink(loc)}"
                                target="_blank" rel="noopener noreferrer">
                               ${raw(icon('pin', { size: 15 }))} ${t(locale, 'contact.directions')}
                             </a>`

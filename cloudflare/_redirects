@@ -1,0 +1,16 @@
+# Cloudflare Pages — static redirects.
+#
+# The Node app used to answer a few legacy URLs at runtime. On a static host
+# there is no process to do that, so the same mappings are declared here.
+# Format: <from>  <to>  <status>
+#
+# 301 = permanent, so search engines move their index to the new URL rather
+# than keeping both. Keep the destination relative: the site is served from the
+# domain root, and hardcoding a host here would break a preview deployment.
+
+# The old shop exposed products under a different prefix.
+/jep-produkte/*  /produkte.html  301
+# The admin panel is a Node app and does not exist on the static host. Sending
+# the request to the shop front is more useful than a dead page.
+/admin/*         /  302
+/admin           /  302
