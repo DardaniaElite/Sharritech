@@ -21,6 +21,75 @@ const SHADOW_OPACITY = 0.16;
 const QUALITY = 86;
 
 /**
+ * Find the rectangle that actually holds the product.
+ *
+ * `trim()` is not enough: shop photos are usually JPEG-white rather than pure
+ * white, so trim matches nothing, keeps the whole frame and the empty space
+ * around a product gets treated as part of it. That is what put a chest freezer
+ * in the top corner of its own card.
+ *
+ * So: flatten onto white, blur away sensor noise, threshold everything close to
+ * white to fully white, then read the bounding box of the inverse. Rows and
+ * columns are judged with a tolerance so a single stray pixel cannot stretch
+ * the box back out to the frame.
+ */
+async function subjectBox(buffer) {
+  const SAMPLE = 320; // analysis resolution; the crop itself still uses full size
+  const flat = await sharp(buffer, { failOn: 'none' })
+    .rotate()
+    .flatten({ background: '#ffffff' })
+    .resize({ width: SAMPLE, height: SAMPLE, fit: 'inside' })
+    .greyscale()
+    .blur(1.2)
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const { data, info } = flat;
+  const { width, height } = info;
+
+  // A pixel is "product" when it is clearly darker than the background.
+  const INK = 245;
+  const FILL = 0.004; // ≥0.4% of a row/column must be ink to count
+
+  const colInk = new Uint32Array(width);
+  const rowInk = new Uint32Array(height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (data[y * width + x] < INK) {
+        colInk[x] += 1;
+        rowInk[y] += 1;
+      }
+    }
+  }
+
+  const minCol = Math.max(2, Math.floor(width * FILL));
+  const minRow = Math.max(2, Math.floor(height * FILL));
+
+  let left = 0;
+  while (left < width && colInk[left] < minCol) left += 1;
+  let right = width - 1;
+  while (right > left && colInk[right] < minCol) right -= 1;
+  let top = 0;
+  while (top < height && rowInk[top] < minRow) top += 1;
+  let bottom = height - 1;
+  while (bottom > top && rowInk[bottom] < minRow) bottom -= 1;
+
+  const found = left < right && top < bottom;
+  if (!found) return null;
+
+  // Back to full-resolution pixels.
+  const full = await sharp(buffer, { failOn: 'none' }).rotate().metadata();
+  const scale = full.width / width;
+  return {
+    left: Math.round(left * scale),
+    top: Math.round(top * scale),
+    width: Math.max(1, Math.round((right - left + 1) * scale)),
+    height: Math.max(1, Math.round((bottom - top + 1) * scale)),
+    touchesEdges: left <= 1 || top <= 1 || right >= width - 2 || bottom >= height - 2,
+  };
+}
+
+/**
  * Turn any product photo into a square, centred, consistent canvas.
  * Returns null when the image is unusable.
  */
@@ -29,30 +98,32 @@ async function normalize(buffer) {
   const meta = await source.metadata();
   if (!meta.width || !meta.height) return null;
 
-  // Find the subject. `trim` removes a uniform border, so a photo whose
-  // background is flat shrinks to just the product.
+  const box = await subjectBox(buffer);
   let subject;
-  let croppedInfo = null;
-  try {
-    const trimmed = await source
+  let subW;
+  let subH;
+  let touchesAllEdges;
+
+  if (box) {
+    // The sampled box can be a pixel or two out at full resolution, and sharp
+    // rejects an extract that runs past the image, so clamp both ends.
+    const left = Math.max(0, Math.min(box.left, meta.width - 1));
+    const top = Math.max(0, Math.min(box.top, meta.height - 1));
+    subW = Math.max(1, Math.min(box.width, meta.width - left));
+    subH = Math.max(1, Math.min(box.height, meta.height - top));
+    subject = await source
       .clone()
-      .trim({ threshold: 8 })
-      .toBuffer({ resolveWithObject: true });
-    subject = trimmed.data;
-    croppedInfo = trimmed.info;
-  } catch {
-    // Uniform image (or trim found nothing) — use the original.
-    subject = await source.clone().toBuffer();
-    croppedInfo = { width: meta.width, height: meta.height };
+      .flatten({ background: '#ffffff' })
+      .extract({ left, top, width: subW, height: subH })
+      .toBuffer();
+    touchesAllEdges = box.touchesEdges;
+  } else {
+    // Nothing stood out from the background: keep the frame as it is.
+    subW = meta.width;
+    subH = meta.height;
+    subject = await source.clone().flatten({ background: '#ffffff' }).toBuffer();
+    touchesAllEdges = true;
   }
-
-  const subW = croppedInfo.width;
-  const subH = croppedInfo.height;
-
-  // Did trim touch every edge? That means the product runs to the frame and
-  // the original photo is likely cut off.
-  const touchesAllEdges =
-    subW / meta.width > 0.985 && subH / meta.height > 0.985;
 
   /**
    * Size the canvas to the subject instead of using one fixed size.
