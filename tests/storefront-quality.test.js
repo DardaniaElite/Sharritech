@@ -40,10 +40,38 @@ before(async () => {
   await store.ensureSeedAdmin();
   /* The sandbox starts empty, so create the one category the catalogue tests
      need. Without it /kategoria/<slug> is correctly a 404. */
-  await store.createCategory(
+  const category = await store.createCategory(
     { name: 'Frigoriferë', slug: 'frigorifer', description: 'Ftohtësi' },
     'test'
   );
+
+  /* The sandbox catalogue is empty, and most assertions here are about what a
+     populated page renders. These products stand in for real stock. */
+  /* Real files on disk for the two photos, plus their -t thumbnails, so
+     thumbFor() takes its real branch instead of falling back to the full image. */
+  fs.mkdirSync(process.env.UPLOAD_DIR, { recursive: true });
+  for (const name of ['alpha', 'beta', 'gamma']) {
+    fs.writeFileSync(path.join(process.env.UPLOAD_DIR, `${name}.webp`), Buffer.alloc(8));
+    fs.writeFileSync(path.join(process.env.UPLOAD_DIR, `${name}-t.webp`), Buffer.alloc(8));
+  }
+  require('../src/image').invalidateListing();
+
+  for (const [name, price, images] of [
+    ['Vivax Test Fridge', 299, ['/uploads/alpha.webp', '/uploads/beta.webp']],
+    ['Vivax Test Freezer', 349, ['/uploads/gamma.webp']],
+    ['Gorenje Test Oven', 199, []],
+  ]) {
+    await store.createProduct(
+      {
+        name,
+        price,
+        categoryId: category.id ?? category.category?.id ?? '',
+        images,
+        stock: 'in',
+      },
+      'test'
+    );
+  }
   server = createApp().listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -361,5 +389,45 @@ describe('contact form', () => {
     });
     assert.equal(res.status, 303);
     assert.match(res.headers.get('location'), /derguar=1/);
+  });
+});
+
+describe('image delivery', () => {
+  test('gallery thumbnails use the small file, not the full photo', async () => {
+    const product = db
+      .read()
+      .products.find((p) => Array.isArray(p.images) && p.images.length > 1);
+    if (!product) return; // the sandbox catalogue has single-photo products
+
+    const html = await (await get(`/produkt/${product.slug}`)).text();
+    const thumbs = [...html.matchAll(/<button[^>]*class="thumb"[^>]*>[\s\S]*?<img src="([^"]+)"/g)];
+    assert.ok(thumbs.length, 'expected a thumbnail strip');
+    for (const [, src] of thumbs) {
+      assert.match(src, /-t\.webp$/, `thumbnail must use the -t variant, got ${src}`);
+    }
+  });
+
+  test('the main gallery image is eager and declares its size', async () => {
+    const product = db
+      .read()
+      .products.find((p) => Array.isArray(p.images) && p.images.length);
+    if (!product) return;
+
+    const html = await (await get(`/produkt/${product.slug}`)).text();
+    const main = html.match(/<img[^>]*data-gallery-image[^>]*>/);
+    assert.ok(main, 'expected a main gallery image');
+    assert.doesNotMatch(main[0], /loading="lazy"/, 'the hero image must not be lazy');
+    assert.match(main[0], /width="\d+"/);
+    assert.match(main[0], /height="\d+"/);
+  });
+
+  test('every product card image declares width and height', async () => {
+    const html = await (await get('/produkte')).text();
+    const cards = [...html.matchAll(/<img[^>]*loading="lazy"[^>]*>/g)].map((m) => m[0]);
+    assert.ok(cards.length, 'expected lazy card images');
+    for (const tag of cards) {
+      assert.match(tag, /width="\d+"/, `card image without width: ${tag.slice(0, 90)}`);
+      assert.match(tag, /height="\d+"/, `card image without height: ${tag.slice(0, 90)}`);
+    }
   });
 });

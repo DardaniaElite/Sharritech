@@ -159,7 +159,12 @@ function securityHeaders() {
         "form-action 'self'",
         "img-src 'self' data: blob:",
         "font-src 'self' data:",
-        "style-src 'self' 'unsafe-inline'",
+        /* No 'unsafe-inline': every style lives in css/site.css and every
+           script in js/, so nothing rendered needs an exception. Verified
+           against all storefront pages, the admin login and the 404. If an
+           inline style is ever needed, use the utility classes in site.css
+           rather than reopening this. */
+        "style-src 'self'",
         "script-src 'self'",
         "connect-src 'self'",
         "manifest-src 'self'",

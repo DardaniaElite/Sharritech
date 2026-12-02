@@ -512,6 +512,10 @@ p { text-wrap: pretty; }
 }
 .catalog-count strong { color: var(--ink-900); font-variant-numeric: tabular-nums; }
 
+/* A form that is mid-submit: the button cannot be pressed twice, and it looks
+   disabled rather than merely inert. Class-based so no inline style is written. */
+.btn.is-submitting { opacity: 0.6; cursor: progress; }
+
 /* --------------------------------------------------- admin data quality */
 .quality-box { border-color: var(--warn-100); }
 .quality-box .card-box-head { background: var(--warn-100); border-radius: var(--r-lg) var(--r-lg) 0 0; }

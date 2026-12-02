@@ -758,7 +758,13 @@ function dataQualityReport() {
 
   return {
     duplicateBarcodes,
-    missingImages: store.products.filter((p) => !p.image).length,
+    /* Photos live in `images`, an array, not in a scalar `image` field. An
+       earlier version of this check looked for `p.image` and therefore reported
+       nothing missing even when it was — the exact class of bug this report
+       exists to catch. */
+    missingImages: store.products.filter(
+      (p) => !Array.isArray(p.images) || p.images.length === 0
+    ).length,
     hiddenWithoutPrice: store.products.filter((p) => p.hidden && p.price === null).length,
   };
 }

@@ -258,6 +258,12 @@ describe('transport hardening', () => {
       assert.match(csp, /default-src 'self'/);
       assert.match(csp, /object-src 'none'/);
       assert.match(csp, /frame-ancestors 'self'/);
+      assert.doesNotMatch(
+        csp,
+        /unsafe-inline|unsafe-eval/,
+        `${url}: no inline or eval escape hatches — every style lives in a ` +
+          `stylesheet and every script in a file`
+      );
       assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
       assert.equal(res.headers.get('x-frame-options'), 'SAMEORIGIN');
       assert.equal(res.headers.get('x-powered-by'), null);

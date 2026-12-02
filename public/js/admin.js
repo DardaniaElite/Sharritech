@@ -80,7 +80,7 @@
       var buttons = form.querySelectorAll('button[type="submit"]');
       buttons.forEach(function (button) {
         button.disabled = true;
-        button.style.opacity = '0.6';
+        button.classList.add('is-submitting');
       });
     });
 
@@ -113,7 +113,7 @@
         form.querySelectorAll('button[type="submit"]'),
         function (button) {
           button.disabled = false;
-          button.style.opacity = '';
+          button.classList.remove('is-submitting');
         }
       );
     });

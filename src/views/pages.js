@@ -7,6 +7,7 @@
 const { html, raw, formatPrice, qs, telHref, waHref, isDialable } = require('./helpers');
 const { icon } = require('./icons');
 const { t } = require('../i18n');
+const { thumbFor } = require('../image');
 const c = require('./components');
 
 const SORT_LABELS = (locale) => [
@@ -228,7 +229,8 @@ function productDetail({ locale, settings, product, related, categories }) {
         <div class="gallery" data-gallery>
           <div class="gallery-main" data-gallery-main>
             ${product.images.length
-              ? html`<img src="${product.images[0]}" alt="${name}" width="700" height="700" data-gallery-image>`
+              ? html`<img src="${product.images[0]}" alt="${name}" width="700" height="700"
+                          fetchpriority="high" decoding="async" data-gallery-image>`
               : html`<span class="placeholder">${raw(icon('image', { size: 64, stroke: 1.1 }))}</span>`}
           </div>
           ${product.images.length > 1
@@ -238,8 +240,9 @@ function productDetail({ locale, settings, product, related, categories }) {
                   (src, index) => html`
                     <button type="button" class="thumb" data-thumb="${src}"
                             aria-current="${index === 0 ? 'true' : 'false'}"
-                            aria-label="${name} ${index + 1}">
-                      <img src="${src}" alt="" loading="lazy">
+                            aria-label="${name} — ${t(locale, 'common.image')} ${index + 1}">
+                      <img src="${thumbFor(src)}" alt="" width="96" height="96"
+                           loading="lazy" decoding="async">
                     </button>
                   `
                 )}
