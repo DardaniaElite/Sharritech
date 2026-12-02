@@ -22,7 +22,12 @@ why they can be unit tested without a server:
 
 | Module | Responsibility |
 |---|---|
-| `src/store.js` | Domain logic: products, categories, users, sessions, settings |
+| `src/store/index.js` | Domain layer entry point; re-exports the modules below |
+| `src/store/users.js` | Users, sessions, login, password changes |
+| `src/store/products.js` | Product fields, search/sort/pagination, writes |
+| `src/store/catalog.js` | Categories and their product counts |
+| `src/store/settings.js` | Shop settings, message inbox, dashboard counters |
+| `src/store/quality.js` | Duplicate barcodes, missing photos |
 | `src/db/` | Storage facade + JSON and SQLite backends |
 | `src/security.js` | Hashing, session tokens, lockout, security headers |
 | `src/validation.js` | zod schemas for every form |
@@ -42,13 +47,22 @@ GET /produkte?q=vivax
   → securityHeaders        CSP, HSTS (only over HTTPS), nosniff
   → requestLogger          assigns X-Request-Id, starts the timer
   → compression            gzip if the client asked and the body is >1kb
+  → db.requestScope        one document snapshot for the whole request
   → cookieParser           st_lang decides the visitor's language
   → rateLimit              per-IP budget, static assets skipped
   → routes/public.js       store.listProducts()
       → db.read()          JSON: in-memory copy · SQLite: assembled document
+                           (the same copy for every read in this request)
   → views/pages.js         escaped template literals
   ← 200 + X-Request-Id
 ```
+
+`read()` returns a defensive copy — a caller may hold it across an `await` while
+another request commits a write — and a page reads the store dozens of times
+(layout, header, body, helpers). `db.requestScope` takes that copy once per
+request and drops it when the response closes, so a catalogue page copies the
+document once instead of 67 times. A mutation clears the snapshot immediately,
+so a handler that writes and re-reads still sees its own write.
 
 A write is the same until the route, where it becomes:
 
@@ -72,7 +86,7 @@ writes a day. A JSON file means no native build, no migration step, no server to
 administer, and a backup is `cp`. It is the right engineering answer to *this*
 problem even though it is the wrong answer to a bigger one.
 
-Both backends expose the same three calls, so `store.js` never branches:
+Both backends expose the same three calls, so the `store/` modules never branch:
 
 ```js
 db.read()            // → the whole document (a defensive copy)
@@ -163,6 +177,13 @@ directly.
 Uploads are re-encoded rather than copied, which is also what neutralises
 polyglot files and embedded payloads.
 
+The pixel ceiling is checked from the file header *before* sharp decodes
+anything. A 90-byte PNG can declare a 30000×30000 canvas, and decoding it needs
+gigabytes of memory. The header is enough to know, so the upload is refused with
+a 400 that names the real size instead of becoming a 500 from inside the decoder.
+Dimensions that cannot be read are left to sharp, which fails cleanly on
+genuinely broken files.
+
 ---
 
 ## Logging
@@ -187,7 +208,7 @@ and the request id.
 ## Testing
 
 ```bash
-npm test               # JSON backend       (121 tests)
+npm test               # JSON backend       (181 tests)
 npm run test:sqlite    # same suite, SQLite
 npm run test:coverage  # with a per-file coverage table
 npm run test:audit     # static security audit
@@ -206,6 +227,7 @@ Test files map to modules rather than to pages, so a failure points at a cause:
 | `hardening.test.js` | compression, request ids, rate limits, error contract |
 | `media.test.js` | image pipeline and framing regressions |
 | `sqlite.test.js` | backend round-trips and transactions |
+| `storefront-quality.test.js` | language switching, canonical URLs, catalogue search, contact form, image delivery, request snapshot |
 | `store-integrity.test.js` | concurrency, durability, data shape |
 
 ---
@@ -221,3 +243,12 @@ Test files map to modules rather than to pages, so a failure points at a cause:
   what the business asked for.
 - **Contact form does not send email.** Messages land in the admin panel. Wiring
   SMTP is a small addition (`nodemailer`) but needs real credentials.
+- **The JSON backend rewrites the whole document on every write.** At 235 products
+  that is ~130 kB and imperceptible; at tens of thousands it would not be. That
+  is the point at which `DB_BACKEND=sqlite` stops being optional.
+- **Flash-message cookies are signed with a key derived from the form secret per
+  process.** A message is cosmetic — the worst a forged one can do is display
+  text — so this is proportionate, but it is not a session.
+- **Catalogue search is a substring match over five fields.** No stemming, no
+  typo tolerance, no relevance ranking. Fine for 235 products; a real search
+  index is a different project.

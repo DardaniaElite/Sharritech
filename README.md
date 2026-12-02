@@ -18,7 +18,7 @@ Online store for electronics and home appliances, with an Albanian admin panel.
 | **Photos** | Drag-and-drop upload → auto-rotated, cropped to a square white canvas with the product centred, converted to WebP + thumbnails |
 | **Security** | bcrypt, session rotation, CSRF, lockout + rate limits, CSP, upload re-encoding, zod validation |
 | **Ops** | Request IDs, rotating structured logs, gzip, central error handling, Docker |
-| **Tests** | 121 automated tests, run against both storage backends + 4 audit scripts |
+| **Tests** | 181 automated tests, run against both storage backends + 4 audit scripts |
 
 ---
 
@@ -67,7 +67,8 @@ src/
   app.js               Express app factory (middleware, routes, error handling)
   config.js            All configuration, driven by environment variables
   db/                  Storage facade + json-backend, sqlite-backend, shapes
-  store.js             Domain logic: products, categories, users, sessions, settings
+  store.js             Domain layer entry point; re-exports the ./store package
+  store/               users (auth + sessions), products, catalog, settings, quality
   security.js          Hashing, tokens, brute-force limiter, CSP headers, input cleaning
   validation.js        zod schemas for every form (products, categories, settings, contact)
   errors.js            AppError, asyncHandler, central error middleware
@@ -89,7 +90,7 @@ public/
 data/store.json        The catalogue + users (git-ignored, back this up)
 uploads/               Product photos (git-ignored, back this up)
 legacy/                The original site, repaired and archived
-scripts/               Migration, optimisation, audit and backup tools
+scripts/               Migration, optimisation, audit, repair and backup tools
 tests/                 Automated test suite
 ```
 
@@ -106,7 +107,7 @@ tests/                 Automated test suite
 | `npm run optimize` | Re-generate WebP images + thumbnails |
 | `npm run admin:reset` | Reset the admin password, print a new one |
 | `npm run backup` | Copy `store.json` + `uploads/` into `backups/` |
-| `npm test` | Run the suite (121 tests, JSON backend) |
+| `npm test` | Run the suite (181 tests, JSON backend) |
 | `npm run test:sqlite` | Run the same suite on SQLite |
 | `npm run test:coverage` | Suite plus a per-file coverage table |
 | `npm run test:audit` | Crawl every page, check links/images/headings |
@@ -121,6 +122,8 @@ Other audit tools:
 ```bash
 node scripts/check-catalogue.js    # data integrity: prices, images, categories
 node scripts/check-responsive.js   # 320→1920px layout analysis
+node scripts/repair-brand-names.js # report misspelled brands; --apply to fix
+node scripts/clean-uploads.js      # report orphaned photos; --apply to delete
 ```
 
 ---
