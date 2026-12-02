@@ -15,7 +15,7 @@ const NAV = [
   { href: '/admin', icon: 'chart', label: 'Përmbledhje', key: 'dashboard' },
   { href: '/admin/produktet', icon: 'box', label: 'Produktet', key: 'products' },
   { href: '/admin/kategorite', icon: 'grid', label: 'Kategoritë', key: 'categories' },
-  { href: '/admin/mesazhet', icon: 'inbox', label: 'Mesazhet', key: 'messages' },
+  { href: '/admin/mesazhet', icon: 'inbox', label: 'Porositë', key: 'messages' },
   { href: '/admin/cilesimet', icon: 'cog', label: 'Cilësimet', key: 'settings' },
   { href: '/admin/llogaria', icon: 'user', label: 'Llogaria', key: 'account' },
 ];
@@ -182,7 +182,7 @@ function dashboard({ user, stats, recent, messages, missing = [] }) {
       <div class="stat-grid">
         <div class="stat"><span class="ic">${raw(icon('box', { size: 20 }))}</span><div><b>${stats.products}</b><span>Produkte gjithsej</span></div></div>
         <div class="stat"><span class="ic">${raw(icon('grid', { size: 20 }))}</span><div><b>${stats.categories}</b><span>Kategori</span></div></div>
-        <div class="stat"><span class="ic">${raw(icon('inbox', { size: 20 }))}</span><div><b>${stats.unreadMessages}</b><span>Mesazhe të palexuara</span></div></div>
+        <div class="stat"><span class="ic">${raw(icon('inbox', { size: 20 }))}</span><div><b>${stats.unreadMessages}</b><span>Porosi të palexuara</span></div></div>
         <div class="stat"><span class="ic">${raw(icon('chart', { size: 20 }))}</span><div><b>${stats.addedThisWeek}</b><span>Shtuar këtë javë</span></div></div>
       </div>
 
@@ -190,7 +190,7 @@ function dashboard({ user, stats, recent, messages, missing = [] }) {
         <div class="stat"><span class="ic">${raw(icon('eye', { size: 20 }))}</span><div><b>${stats.hidden}</b><span>Të fshehur</span></div></div>
         <div class="stat"><span class="ic">${raw(icon('alert', { size: 20 }))}</span><div><b>${stats.outOfStock}</b><span>Pa stok</span></div></div>
         <div class="stat"><span class="ic">${raw(icon('user', { size: 20 }))}</span><div><b>${stats.activeSessions}</b><span>Sesione aktive</span></div></div>
-        <div class="stat"><span class="ic">${raw(icon('chat', { size: 20 }))}</span><div><b>${stats.messages}</b><span>Mesazhe gjithsej</span></div></div>
+        <div class="stat"><span class="ic">${raw(icon('chat', { size: 20 }))}</span><div><b>${stats.messages}</b><span>Porosi gjithsej</span></div></div>
       </div>
 
       <div class="card-box">
@@ -233,7 +233,7 @@ function dashboard({ user, stats, recent, messages, missing = [] }) {
 
       <div class="card-box">
         <div class="card-box-head">
-          <h2>Mesazhet e fundit</h2>
+          <h2>Porositë e fundit</h2>
           <div class="actions"><a class="btn btn-sm btn-ghost" href="/admin/mesazhet">Të gjitha</a></div>
         </div>
         ${messages.length
@@ -710,24 +710,61 @@ function categoriesPage({ user, stats, categories, flash }) {
 
 /* -------------------------------------------------------------- messages */
 
-function messagesPage({ user, stats, messages, flash }) {
+/** Which language a visitor wrote in. Shown so replies go out in the same one. */
+const LOCALE_BADGES = {
+  sq: { label: 'Shqip', flag: '🇦🇱', cls: 'tag-brand' },
+  en: { label: 'English', flag: '🇬🇧', cls: 'tag' },
+  de: { label: 'Deutsch', flag: '🇩🇪', cls: 'tag' },
+};
+
+function localeBadge(locale) {
+  const info = LOCALE_BADGES[locale] || LOCALE_BADGES.sq;
+  return html`<span class="tag ${info.cls}" title="Gjuha e vizitorit: ${info.label}">${info.flag} ${info.label}</span>`;
+}
+
+function messagesPage({ user, stats, messages, flash, localeFilter = '' }) {
+  const counts = { sq: 0, en: 0, de: 0 };
+  for (const m of messages) {
+    const key = LOCALE_BADGES[m.locale] ? m.locale : 'sq';
+    counts[key] += 1;
+  }
+  const shown = localeFilter ? messages.filter((m) => (LOCALE_BADGES[m.locale] ? m.locale : 'sq') === localeFilter) : messages;
+
   return adminLayout({
-    title: 'Mesazhet',
+    title: 'Porositë & mesazhet',
     active: 'messages',
     user,
     stats,
     flash,
     body: html`
-      ${messages.length
+      <div class="card-box">
+        <div class="card-box-head">
+          <h2>Filtro sipas gjuhës</h2>
+        </div>
+        <div class="card-box-body">
+          <div class="chip-row">
+            <a class="chip ${localeFilter ? '' : 'chip-active'}" href="/admin/mesazhet">Të gjitha (${messages.length})</a>
+            ${['sq', 'en', 'de'].map(
+              (code) => html`<a class="chip ${localeFilter === code ? 'chip-active' : ''}" href="/admin/mesazhet?gjuha=${code}">
+                ${LOCALE_BADGES[code].flag} ${LOCALE_BADGES[code].label} (${counts[code]})
+              </a>`
+            )}
+          </div>
+          <p class="hint mt-10">Gjuha vjen nga faqja ku vizitori dërgoi formularin, kështu që përgjigjuni në të njëjtën gjuhë.</p>
+        </div>
+      </div>
+
+      ${shown.length
         ? html`<div class="stack-14">
-            ${messages.map(
+            ${shown.map(
               (m) => html`
                 <div class="card-box">
                   <div class="card-box-head">
                     <div>
                       <h2>${m.name} ${!m.read ? html`<span class="tag tag-brand">e re</span>` : ''}</h2>
                       <div class="sub small muted mt-4">
-                        ${m.email || ''}${m.email && m.phone ? ' · ' : ''}${m.phone || ''}
+                        ${localeBadge(m.locale)}
+                        · ${m.email || ''}${m.email && m.phone ? ' · ' : ''}${m.phone || ''}
                         · ${formatDateTime(m.createdAt)}
                         ${m.subject ? ` · ${m.subject}` : ''}
                       </div>
@@ -747,12 +784,18 @@ function messagesPage({ user, stats, messages, flash }) {
                     </div>
                   </div>
                   <div class="card-box-body pre-line">${m.message}</div>
+                  <div class="card-box-body bt">
+                    <div class="row-mid gap-10 wrap">
+                      <a class="btn btn-sm btn-ghost" href="mailto:${m.email}?subject=Re: ${m.subject || 'SharriTech'}">Përgjigju me email</a>
+                      ${m.phone ? html`<a class="btn btn-sm btn-ghost" href="tel:${m.phone}">Telefono</a>` : ''}
+                    </div>
+                  </div>
                 </div>
               `
             )}
           </div>`
         : html`<div class="card-box"><div class="card-box-body">
-            <div class="empty-state">${raw(icon('inbox', { size: 38, stroke: 1.2 }))}<p>Nuk ka mesazhe ende.</p></div>
+            <div class="empty-state">${raw(icon('inbox', { size: 38, stroke: 1.2 }))}<p>Nuk ka ${localeFilter ? 'mesazhe në këtë gjuhë' : 'mesazhe'} ende.</p></div>
           </div></div>`}
     `,
   });

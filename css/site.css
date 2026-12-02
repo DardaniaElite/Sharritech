@@ -456,7 +456,13 @@ p { text-wrap: pretty; }
   min-height: 36px; display: inline-flex; align-items: center;
 }
 .chip:hover { border-color: var(--brand-300); color: var(--brand-600); background: var(--brand-50); }
-.chip[aria-current='page'], .chip.active { background: var(--ink-900); border-color: var(--ink-900); color: #fff; }
+.chip[aria-current='page'], .chip.active, .chip-active {
+  background: var(--ink-900); border-color: var(--ink-900); color: #fff;
+}
+.chip-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.bt { border-top: 1px solid var(--line-200); }
+.wrap { flex-wrap: wrap; }
+.gap-10 { gap: 10px; }
 .chip .n { opacity: 0.6; font-size: 0.78em; margin-left: 4px; }
 
 .select-wrap { position: relative; }

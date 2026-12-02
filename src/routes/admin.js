@@ -430,7 +430,13 @@ router.post('/kategorite/:id/fshi', async (req, res) => {
 /* -------------------------------------------------------------- messages */
 
 router.get('/mesazhet', (req, res) => {
-  renderAdmin(req, res, views.messagesPage, { messages: db.read().messages.slice(0, 100) });
+  const localeFilter = ['sq', 'en', 'de'].includes(String(req.query.gjuha || ''))
+    ? String(req.query.gjuha)
+    : '';
+  renderAdmin(req, res, views.messagesPage, {
+    messages: db.read().messages.slice(0, 300),
+    localeFilter,
+  });
 });
 
 router.post('/mesazhet/:id/lexuar', async (req, res) => {
