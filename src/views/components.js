@@ -50,7 +50,7 @@ function productCard(product, locale, headingLevel = 3) {
           ${stockBadge(product, locale)}
         </div>
         ${product.image
-          ? html`<img src="${thumbFor(product.image)}" alt="${name}" loading="lazy" decoding="async" width="400" height="300">`
+          ? html`<img src="${thumbFor(product.image)}" alt="${name}" loading="lazy" decoding="async" width="400" height="400">`
           : html`<span class="placeholder">${raw(icon('image', { size: 42, stroke: 1.2 }))}</span>`}
       </a>
 

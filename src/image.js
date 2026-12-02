@@ -6,7 +6,8 @@
  * Every uploaded photo is:
  *   1. decoded  -> rejects anything that is not a real raster image
  *   2. auto-rotated via EXIF, then EXIF/ICC metadata is stripped
- *   3. resized to at most MAX_W px (never upscaled)
+ *   3. laid out on the standard square product canvas (see imagemodel.js), so
+ *      a photo added in the admin panel matches the migrated catalogue
  *   4. re-encoded to WebP at a quality that keeps product shots crisp
  *   5. accompanied by a small thumbnail for grids
  *
@@ -19,6 +20,7 @@ const path = require('path');
 const crypto = require('crypto');
 const sharp = require('sharp');
 const config = require('./config');
+const imagemodel = require('./imagemodel');
 
 const MAX_W = 1400;
 const MAX_H = 1400;
@@ -71,19 +73,30 @@ async function optimizeBuffer(buffer, baseName) {
     throw Object.assign(new Error('Skedari nuk është foto e vlefshme.'), { status: 400 });
   }
 
-  const main = await image
-    .clone()
-    .resize({ width: MAX_W, height: MAX_H, fit: 'inside', withoutEnlargement: true })
-    .webp({ quality: QUALITY, effort: 4 })
-    .toBuffer();
+  // Same framing as the rest of the catalogue: square, centred, soft shadow.
+  // If the layout ever fails we still write the plain re-encode rather than
+  // rejecting an otherwise valid photo.
+  let main;
+  let thumb;
+  try {
+    const framed = await imagemodel.normalize(buffer);
+    if (!framed) throw new Error('no layout');
+    main = framed.main;
+    thumb = framed.thumb;
+  } catch {
+    main = await image
+      .clone()
+      .resize({ width: MAX_W, height: MAX_H, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: QUALITY, effort: 4 })
+      .toBuffer();
+    thumb = await image
+      .clone()
+      .resize({ width: THUMB_W, height: THUMB_W, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 74, effort: 4 })
+      .toBuffer();
+  }
 
   const mainMeta = await sharp(main).metadata();
-
-  const thumb = await image
-    .clone()
-    .resize({ width: THUMB_W, height: THUMB_W, fit: 'inside', withoutEnlargement: true })
-    .webp({ quality: 74, effort: 4 })
-    .toBuffer();
 
   fs.mkdirSync(config.uploadDir, { recursive: true });
   const base = baseName || `${Date.now().toString(36)}-${crypto.randomBytes(5).toString('hex')}`;
