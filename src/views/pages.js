@@ -4,7 +4,7 @@
  * Storefront pages. Each function returns the <main> content; `layout()` wraps it.
  */
 
-const { html, raw, formatPrice, qs, telHref, waHref, isDialable } = require('./helpers');
+const { html, raw, formatPrice, qs, telHref, telDisplay, waHref, isDialable } = require('./helpers');
 const { icon } = require('./icons');
 const { t } = require('../i18n');
 const { thumbFor } = require('../image');
@@ -239,6 +239,14 @@ function productDetail({ locale, settings, product, related, categories }) {
               ? html`<img src="${product.images[0]}" alt="${name}" width="700" height="700"
                           fetchpriority="high" decoding="async" data-gallery-image>`
               : html`<span class="placeholder">${raw(icon('image', { size: 64, stroke: 1.1 }))}</span>`}
+            ${product.images.length
+              ? html`
+                <span class="zoom-hint" data-zoom-hint
+                      data-label-zoom="${t(locale, 'gallery.zoom')}"
+                      data-label-unlock="${t(locale, 'gallery.zoomOff')}">
+                  ${raw(icon('search', { size: 13 }))} ${t(locale, 'gallery.zoom')}
+                </span>`
+              : ''}
             ${product.images.length > 1
               ? html`
                 <button type="button" class="gallery-nav prev" data-gallery-prev
@@ -301,7 +309,7 @@ function productDetail({ locale, settings, product, related, categories }) {
 
           <div class="detail-actions">
             ${isDialable(settings.phone)
-              ? html`<a class="btn btn-lg" href="${telHref(settings.phone)}">${raw(icon('phone', { size: 18 }))} ${t(locale, 'common.callUs')} ${settings.phone}</a>`
+              ? html`<a class="btn btn-lg" href="${telHref(settings.phone)}">${raw(icon('phone', { size: 18 }))} ${t(locale, 'common.callUs')}\u00A0${telDisplay(settings.phone)}</a>`
               : ''}
             ${wa ? html`<a class="btn btn-lg btn-ghost" href="${wa}" target="_blank" rel="noopener noreferrer">${raw(icon('whatsapp', { size: 18 }))} ${t(locale, 'common.whatsapp')}</a>` : ''}
           </div>
@@ -440,7 +448,7 @@ function contact({ locale, settings, sent, error, values = {} }) {
               ? html`
                 <a class="panel row-mid" href="${telHref(settings.phone)}">
                   <span class="ic-tile">${raw(icon('phone', { size: 19 }))}</span>
-                  <div><div class="tiny muted">${t(locale, 'contact.phone')}</div><b>${settings.phone}</b></div>
+                  <div><div class="tiny muted">${t(locale, 'contact.phone')}</div><b>${telDisplay(settings.phone)}</b></div>
                 </a>`
               : ''}
             ${isDialable(settings.whatsapp)
@@ -494,7 +502,7 @@ function contact({ locale, settings, sent, error, values = {} }) {
                             : ''}
                           ${loc.phone
                             ? html`<div><dt>${t(locale, 'contact.phone')}</dt>
-                                <dd><a href="${telHref(loc.phone)}">${loc.phone}</a></dd></div>`
+                                <dd><a href="${telHref(loc.phone)}">${telDisplay(loc.phone)}</a></dd></div>`
                             : ''}
                           ${loc.hours
                             ? html`<div><dt>${t(locale, 'contact.hours')}</dt><dd>${loc.hours}</dd></div>`

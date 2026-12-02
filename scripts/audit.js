@@ -174,7 +174,11 @@ async function main() {
     for (const href of extract(html, /<a\b[^>]+href="([^"]+)"/g)) {
       if (href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:')) continue;
       if (/^https?:\/\//.test(href)) {
-        if (!href.startsWith(BASE) && !href.includes('wa.me') && !href.includes('instagram') && !href.includes('facebook')) {
+        /* Known, deliberate outbound links. A maps link is how a visitor gets
+           directions to a branch, so it belongs on the contact page even though
+           it leaves the site. */
+        const allowed = ['wa.me', 'instagram', 'facebook', 'google.com/maps'];
+        if (!href.startsWith(BASE) && !allowed.some((host) => href.includes(host))) {
           add('warn', `${url}: external link ${href}`);
         }
         continue;

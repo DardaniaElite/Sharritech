@@ -5,7 +5,7 @@
  * Server-rendered so pages work without JS and are instantly crawlable.
  */
 
-const { html, raw, localeHref, telHref, waHref, isDialable, safeUrl } = require('./helpers');
+const { html, raw, localeHref, telHref, telDisplay, waHref, isDialable, safeUrl } = require('./helpers');
 const { icon } = require('./icons');
 const { t } = require('../i18n');
 
@@ -154,7 +154,7 @@ function header({ settings, locale, path, pathname, categories, user }) {
         </nav>
         <div class="drawer-foot">
           ${languageSwitch(locale, path)}
-          ${isDialable(settings.phone) ? html`<a class="btn btn-block" href="${telHref(settings.phone)}">${raw(icon('phone', { size: 17 }))} ${settings.phone}</a>` : ''}
+          ${isDialable(settings.phone) ? html`<a class="btn btn-block" href="${telHref(settings.phone)}">${raw(icon('phone', { size: 17 }))} ${telDisplay(settings.phone)}</a>` : ''}
           <form class="search-box" action="/produkte" method="get" role="search">
             ${raw(icon('search', { size: 17 }))}
             <input type="search" name="q" placeholder="${tr('nav.search')}" aria-label="${tr('nav.search')}">
@@ -208,7 +208,7 @@ function footer({ settings, locale, categories }) {
           <div>
             <h2 class="footer-title">${tr('footer.contact')}</h2>
             <ul class="footer-contact">
-              ${isDialable(settings.phone) ? html`<li>${raw(icon('phone', { size: 16 }))}<a href="${telHref(settings.phone)}">${settings.phone}</a></li>` : ''}
+              ${isDialable(settings.phone) ? html`<li>${raw(icon('phone', { size: 16 }))}<a href="${telHref(settings.phone)}">${telDisplay(settings.phone)}</a></li>` : ''}
               ${settings.email ? html`<li>${raw(icon('mail', { size: 16 }))}<a href="mailto:${settings.email}">${settings.email}</a></li>` : ''}
               ${settings.address ? html`<li>${raw(icon('pin', { size: 16 }))}<span>${settings.address}</span></li>` : ''}
               ${settings.hours ? html`<li>${raw(icon('clock', { size: 16 }))}<span>${settings.hours}</span></li>` : ''}

@@ -297,3 +297,42 @@ describe('in-stock filter', () => {
     assert.doesNotMatch(js, /stock-toggle/, 'the filter must not need script');
   });
 });
+
+describe('photo quality and zoom', () => {
+  test('product photos fill their frame instead of floating in white space', () => {
+    /* Measured before the fix: products filled ~77% of the canvas because the
+       margin was 0.12 on each side, i.e. 24% of every photo was empty. This
+       pins the margin so the framing cannot silently regress. */
+    const model = require('../src/imagemodel');
+    assert.ok(model.MARGIN <= 0.06, `margin is ${model.MARGIN}; the frame is mostly white space again`);
+  });
+
+  test('the export publishes photos at the resolution they were shot at', () => {
+    /* Capping at 900 px meant a 1400 px master reached the browser as 900, for
+       a slot that shows ~700 CSS px (1400 device px on a retina screen). */
+    const build = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build-static.js'), 'utf8');
+    const width = build.match(/const width = isThumb \? 520 : (\d+)/);
+    assert.ok(width, 'the media sizing rule changed shape');
+    assert.ok(Number(width[1]) >= 1400, `export caps photos at ${width[1]}px`);
+  });
+
+  test('the gallery offers a zoom, and it is labelled', async () => {
+    const { html } = await get('/produkt/multi-foto');
+    assert.match(html, /data-zoom-hint/, 'no zoom affordance on the photo');
+    assert.match(html, /data-label-zoom="Zmadho"/);
+  });
+
+  test('the zoom is skipped where hovering does not exist', () => {
+    /* A lens that cannot be moved is decoration that gets in the way. */
+    const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
+    assert.match(js, /\(hover: hover\) and \(pointer: fine\)/);
+  });
+
+  test('the zoom lens magnifies and can be locked, per the interaction spec', () => {
+    const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
+    assert.match(js, /var ZOOM = \d+/, 'no magnification factor');
+    assert.match(js, /data-zoom.*locked|'locked'/, 'no locked mode');
+    assert.match(js, /pointermove/, 'the lens does not follow the pointer');
+    assert.match(js, /keydown/, 'no keyboard route to the same thing');
+  });
+});

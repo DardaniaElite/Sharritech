@@ -173,6 +173,21 @@ function telHref(phone) {
   return `tel:+${phoneDigits(phone).replace(/^0+/, '')}`;
 }
 
+/**
+ * A phone number for display.
+ *
+ * Groups are joined with non-breaking spaces so a number never wraps across
+ * lines as "+383 45" / "589 330": html-validate flags that as tel-non-breaking,
+ * and a number split mid-dial is genuinely hard to read. The value is a real
+ * non-breaking space (U+00A0), which is what the rule asks for and what the
+ * browser needs; &nbsp; inside a template would be escaped and shown literally.
+ */
+function telDisplay(phone) {
+  return String(phone || '')
+    .trim()
+    .replace(/[ \u2009\u202F]+/g, '\u00A0');
+}
+
 function waHref(number, text = '') {
   const digits = phoneDigits(number);
   if (!digits) return '';
@@ -194,6 +209,7 @@ module.exports = {
   truncate,
   initials,
   telHref,
+  telDisplay,
   waHref,
   isDialable,
   phoneDigits,

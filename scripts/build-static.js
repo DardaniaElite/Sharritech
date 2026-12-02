@@ -395,11 +395,17 @@ async function shrinkPublishedMedia(dir) {
     if (!entry.isFile() || !entry.name.endsWith('.webp')) continue;
     const file = path.join(dir, entry.name);
     const isThumb = /-t\.webp$/.test(entry.name);
-    const width = isThumb ? 520 : 900; // 2x the widest place a photo appears
+    /* The product page shows a photo up to ~700 CSS px wide. On a 2x screen
+       that is 1400 device pixels, so capping the export at 900 meant every
+       retina visitor got a visibly soft image made from a file we already had
+       at 1400. Publish at native size instead and let the browser downscale,
+       which is the direction that keeps detail.
+       Thumbnails stay small: they are 74 px on screen and lazy-loaded. */
+    const width = isThumb ? 520 : 1400;
     const before = fs.statSync(file).size;
     const buffer = await sharp(file)
       .resize({ width, fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: isThumb ? 78 : 82, effort: 5 })
+      .webp({ quality: isThumb ? 80 : 90, effort: 5 })
       .toBuffer();
     if (buffer.length < before) {
       fs.writeFileSync(file, buffer);
