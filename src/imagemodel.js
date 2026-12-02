@@ -13,7 +13,8 @@
 const sharp = require('sharp');
 
 const CANVAS = 1400; // largest square canvas
-const MIN_CANVAS = 600; // smallest, so tiny sources still fill a card
+const MIN_CANVAS = 360; // smallest canvas worth writing
+const UPSCALE = 2; // how far a small source may be enlarged to fill its frame
 const MARGIN = 0.12; // breathing room on each side
 const THUMB = 520;
 const THUMB_QUALITY = 80;
@@ -134,20 +135,31 @@ async function normalize(buffer) {
    * same share of its frame regardless of the source resolution.
    */
   const longestSide = Math.max(subW, subH);
+
+  // Allow a little upscaling so small sources still fill the frame, but cap it
+  // so we never invent detail that is not there. This has to be decided BEFORE
+  // the canvas size: measuring only the subject made a 100x100 source blow up
+  // into a 600x600 canvas, which left the product a tiny speck with its shadow
+  // floating underneath.
   const canvas = Math.min(
     CANVAS,
-    Math.max(MIN_CANVAS, Math.round(longestSide / (1 - MARGIN * 2)))
+    Math.max(MIN_CANVAS, Math.round((longestSide * UPSCALE) / (1 - MARGIN * 2)))
   );
   const inner = Math.round(canvas * (1 - MARGIN * 2));
 
-  // Allow a little upscaling so small sources still fill the frame, but cap it
-  // so we never invent detail that is not there.
-  const scale = Math.min(inner / subW, inner / subH, 2);
-  const drawW = Math.max(1, Math.round(subW * scale));
-  const drawH = Math.max(1, Math.round(subH * scale));
+  // The real scale: whatever fits the canvas, capped so nothing is invented.
+  const fit = Math.min(inner / subW, inner / subH, UPSCALE);
+  const drawW = Math.max(1, Math.round(subW * fit));
+  const drawH = Math.max(1, Math.round(subH * fit));
 
+  // No withoutEnlargement here: fit already caps how far anything is enlarged,
+  // and letting sharp clamp again would shrink the product without shrinking
+  // the shadow, leaving a gap between them.
   const resized = await sharp(subject)
-    .resize(drawW, drawH, { fit: 'inside', withoutEnlargement: true })
+    .resize(drawW, drawH, {
+      fit: 'inside',
+      kernel: 'lanczos3',
+    })
     .toBuffer();
 
   const left = Math.round((canvas - drawW) / 2);
