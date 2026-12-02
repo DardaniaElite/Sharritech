@@ -1,5 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="SharriTech">
-  <rect width="64" height="64" rx="14" fill="#0b1120"/>
-  <path d="M20 44c3 2.4 6.4 3.6 10.2 3.6 6 0 9.6-2.9 9.6-7.2 0-3.9-2.6-5.9-8.2-7.2-4.1-.9-5.3-1.8-5.3-3.3 0-1.6 1.5-2.7 4.1-2.7 2.6 0 5.2.9 7.3 2.5l3.1-4.6C38 23.7 34.6 22.6 31 22.6c-5.6 0-9.4 2.9-9.4 7.3 0 4.2 2.6 6.2 8.5 7.5 3.9.8 5 1.7 5 3.2 0 1.7-1.7 2.8-4.6 2.8-3 0-5.9-1.1-8.2-3L20 44z" fill="#f8fafc"/>
-  <circle cx="46" cy="24" r="4" fill="#2e7dd7"/>
+  <defs><linearGradient id="g" x1="9" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse"><stop stop-color="#8BC5FF"/><stop offset=".55" stop-color="#4388F5"/><stop offset="1" stop-color="#765CF4"/></linearGradient></defs>
+  <rect width="64" height="64" rx="18" fill="#0b1120"/>
+  <path d="M10 43 22 19l9 16 7-13 16 21" fill="none" stroke="url(#g)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m43 10-4 10 8-2-7 12" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="52" cy="13" r="2.5" fill="#8BC5FF"/>
 </svg>

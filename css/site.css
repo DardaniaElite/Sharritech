@@ -649,6 +649,18 @@ p { text-wrap: pretty; }
 .field { display: grid; gap: 6px; margin-bottom: 16px; }
 .field > label, .label { font-size: 0.85rem; font-weight: 650; color: var(--ink-700); }
 .field /* Field-level validation message, tied to the input via aria-describedby. */
+/* Shown only in the static export, where the enquiry form cannot be sent.
+   It must read as information, not as an error the visitor caused. */
+.static-notice {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--brand-500) 35%, transparent);
+  background: color-mix(in srgb, var(--brand-500) 10%, transparent);
+  color: var(--ink-200);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
 .field-error {
   margin: 4px 0 0;
   font-size: 0.78rem;

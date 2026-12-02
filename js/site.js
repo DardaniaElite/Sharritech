@@ -168,6 +168,45 @@
     }
   }
 
+  /* -------------------------------------------------- static enquiry form
+     The static export has no server: GitHub Pages answers a POST to a file
+     with 405 Method Not Allowed, so pressing Send looked like it worked and
+     went nowhere. The build marks those forms data-static-contact and drops a
+     visible notice next to them. Here Send becomes a mailto: draft built from
+     whatever the visitor typed, so their words are not lost. */
+  document.querySelectorAll('form[data-static-contact]').forEach(function (form) {
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+
+      var value = function (name) {
+        var field = form.querySelector('[name="' + name + '"]');
+        return field ? String(field.value || '').trim() : '';
+      };
+
+      var body = [
+        value('message'),
+        '',
+        value('name') ? '— ' + value('name') : '',
+        value('phone') ? value('phone') : '',
+        value('email') ? value('email') : '',
+      ]
+        .join('\n')
+        .trim();
+
+      var subject = document.documentElement.lang === 'en'
+        ? 'Enquiry from the SharriTech website'
+        : document.documentElement.lang === 'de'
+        ? 'Anfrage über die SharriTech-Website'
+        : 'Kërkesë nga faqja e SharriTech';
+
+      window.location.href =
+        'mailto:info@sharritech.com?subject=' +
+        encodeURIComponent(subject) +
+        '&body=' +
+        encodeURIComponent(body);
+    });
+  });
+
   /* --------------------------------------------------- product card depth
      The shop photos are flat single-angle shots, so there is no real 360 view
      to show. Instead the card gives a gentle parallax tilt under the pointer,

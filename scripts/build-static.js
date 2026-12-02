@@ -81,8 +81,9 @@ function rmrf(dir) {
  *
  * Query strings and fragments are preserved.
  */
-function rewriteUrls(html) {
+function rewriteUrls(html, locale = 'sq') {
   const prefix = BASE; // '' when exporting for a real server or custom domain
+  let staticFormId = 0;
 
   // Language switcher links: on a static host, point them at the sibling file
   // for that language instead of a ?lang= query nothing can read.
@@ -100,6 +101,15 @@ function rewriteUrls(html) {
     );
 
   return localeLinks(html)
+    /* A POST form on a static host has nowhere to go: GitHub Pages answers a
+       POST to a file with 405 Method Not Allowed, which is what a visitor saw
+       after filling in the enquiry form and pressing Send. The feedback form is
+       therefore not submitted at all; a notice points at the phone and email
+       that actually work, and js/site.js turns Send into a mailto: draft. */
+    .replace(/<form([^>]*?)\bmethod="post"/gi, (match, attrs) => {
+      const id = staticFormId++;
+      return `<form${attrs} method="get" data-static-contact="${id}"`;
+    })
     // links and asset references
     .replace(/(href|src|action)="\/([^"]*)"/g, (match, attr, rest) => {
       // already absolute (protocol-relative) — leave alone
@@ -135,7 +145,41 @@ function rewriteUrls(html) {
         .map((entry) => entry.trim().replace(/^\/(uploads\/[^\s]+)/, `${prefix}/$1`))
         .join(', ');
       return `srcset="${fixed}"`;
-    });
+    })
+    /* A CSRF token protects a server-side POST. There is no server here, so the
+       token validates nothing — and because it is random by design it would
+       also make every build differ, which defeats reviewing the export. */
+    .replace(/\s*<input[^>]*name="_csrf"[^>]*>/gi, '')
+    // Tell the visitor, in their language, that Send cannot reach anyone here.
+    .replace(
+      /(<form[^>]*data-static-contact="(\d+)"[^>]*>)/g,
+      (match, tag) => `${tag}<p class="static-notice" role="status">${staticNotice(locale)}</p>`
+    );
+}
+
+/**
+ * The enquiry form cannot be delivered from a static host.
+ *
+ * Say so plainly and localised, rather than letting someone fill in a form and
+ * press Send into a 405. The phone number and email are the real contact routes
+ * on this deployment, and both are already on the same page.
+ */
+function staticNotice(locale) {
+  const text = {
+    sq: 'Kjo faqe është katalog statik: formulari nuk dërgohet. Na shkruani në info@sharritech.com ose telefononi.',
+    en: 'This is a static catalogue: the form cannot be sent. Email info@sharritech.com or phone us instead.',
+    de: 'Dies ist ein statischer Katalog: Das Formular kann nicht gesendet werden. Schreiben Sie an info@sharritech.com oder rufen Sie an.',
+  };
+  return escapeHtml(text[locale] || text.sq);
+}
+
+/** Minimal escaping for the few strings this script inserts. */
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 /* ------------------------------------------------------------------- main */
@@ -465,23 +509,48 @@ function dirSize(dir) {
  * the root is what visitors get. Writing the build there keeps the existing
  * URL working without touching repository settings.
  *
- * Everything published is tracked in .gitignore via MANIFEST so a later build
- * can remove exactly its own files and nothing else.
+ * The previous implementation kept a hardcoded KEEP list of source files and
+ * deleted every other top-level entry. That is a trap: the list goes stale the
+ * moment anyone adds a file next to it, and the failure mode is silent data
+ * loss. It already ate docker-compose.yml once.
+ *
+ * So the rule is inverted. Deletion is only ever allowed on paths the build
+ * itself produces, and anything this script does not recognise is reported and
+ * left alone rather than removed.
  */
 function publishToRoot() {
-  const KEEP = new Set([
+  /* Directories and files that are never part of the published export: either
+     source, or runtime state that must survive a deploy. */
+  const PROTECTED = new Set([
     '.git', '.gitignore', '.dockerignore', '.env.example', '.htmlvalidate.json',
-    'Dockerfile', 'Procfile', 'README.md', 'docs', 'eslint.config.js', 'legacy',
-    'media', 'node_modules', 'package-lock.json', 'package.json', 'public',
-    'render.yaml', 'scripts', 'server.js', 'src', 'stylelint.config.js', 'tests',
-    'uploads', 'data', 'dist', '.github', '.arena',
+    'Dockerfile', 'docker-compose.yml', 'Procfile', 'README.md', 'docs',
+    'eslint.config.js', 'legacy', 'media', 'node_modules', 'package-lock.json',
+    'package.json', 'public', 'render.yaml', 'scripts', 'server.js', 'src',
+    'stylelint.config.js', 'tests', 'uploads', 'data', 'dist', '.github', '.arena',
+    '.env', 'build.log', 'logs', 'coverage',
   ]);
 
+  /* What a published export is made of. Only these may be replaced or removed.
+     Every root-level .html is generated, including the 250-odd legacy redirect
+     stubs written by writeLegacyRedirects(). */
+  const PUBLISHED = /^(.*\.html|produkt|kategoria|css|js|fonts|media|robots\.txt|sitemap\.xml|favicon\.svg)$/;
+
   let removed = 0;
+  const unknown = [];
   for (const entry of fs.readdirSync(ROOT)) {
-    if (KEEP.has(entry)) continue;
+    if (PROTECTED.has(entry)) continue;
+    if (!PUBLISHED.test(entry)) {
+      unknown.push(entry);
+      continue;
+    }
     fs.rmSync(path.join(ROOT, entry), { recursive: true, force: true });
     removed += 1;
+  }
+
+  if (unknown.length) {
+    console.warn(
+      `  ⚠ not published, left untouched: ${unknown.join(', ')}`
+    );
   }
 
   let installed = 0;

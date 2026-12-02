@@ -27,10 +27,17 @@ const MARK_TEMPLATE = `<svg class="brand-mark-svg" viewBox="0 0 48 48" aria-hidd
   <circle class="brand-mark-orbit" cx="37.4" cy="10.8" r="2" fill="#8BC5FF"/>
 </svg>`;
 
-/** Monotonic counter for gradient ids; one document has several brand marks. */
-let brandMarkSeq = 0;
-
-function brandLink(settings, locale) {
+/**
+ * Gradient ids are assigned by position, not by a running counter.
+ *
+ * A module-level counter would keep incrementing across renders, so the same
+ * page built twice would emit different markup. That matters here because the
+ * static export is committed to the repository: a non-deterministic build means
+ * every rebuild rewrites every page even when nothing visible changed, and no
+ * diff can be reviewed. A slot number derived from where the mark appears keeps
+ * output reproducible.
+ */
+function brandLink(settings, locale, slot) {
   const name = settings.brandName || 'SharriTech';
   const clean = String(name).trim();
   const splitAt = clean.toLowerCase().lastIndexOf('tech');
@@ -44,8 +51,9 @@ function brandLink(settings, locale) {
    * that as invalid HTML, and a duplicate id means the browser resolves
    * url(#...) to whichever copy it found first.
    */
-  const gradientId = `sharriMarkGradient-${(brandMarkSeq += 1)}`;
-  const mark = MARK_TEMPLATE.replace(/__GRADIENT_ID__/g, gradientId);  return html`
+  const gradientId = `sharriMarkGradient-${slot}`;
+  const mark = MARK_TEMPLATE.replace(/__GRADIENT_ID__/g, gradientId);
+  return html`
     <a href="${localeHref('/', locale)}" class="brand"
        aria-label="${name} — ${settings.tagline || 'Technology and home appliances'}">
       ${raw(mark)}
@@ -89,7 +97,7 @@ function header({ settings, locale, path, pathname, categories, user }) {
     <a class="skip-link" href="#main">${tr('a11y.skip')}</a>
     <header class="site-header">
       <div class="container header-inner">
-        ${brandLink(settings, locale)}
+        ${brandLink(settings, locale, 1)}
 
         <nav class="nav" aria-label="${tr('a11y.mainNav')}">
           <a href="${localeHref('/', locale)}"
@@ -130,7 +138,7 @@ function header({ settings, locale, path, pathname, categories, user }) {
       <div class="drawer-backdrop" data-close-drawer></div>
       <aside class="drawer-panel" role="dialog" aria-modal="true" aria-label="${tr('a11y.menu')}">
         <div class="drawer-head">
-          ${brandLink(settings, locale)}
+          ${brandLink(settings, locale, 2)}
           <button class="icon-btn" type="button" data-close-drawer aria-label="${tr('a11y.close')}">
             ${raw(icon('close', { size: 20 }))}
           </button>
@@ -166,7 +174,7 @@ function footer({ settings, locale, categories }) {
       <div class="container">
         <div class="footer-grid">
           <div>
-            ${brandLink(settings, locale)}
+            ${brandLink(settings, locale, 3)}
             <p class="small footer-note">
               ${settings.tagline || ''}
             </p>
