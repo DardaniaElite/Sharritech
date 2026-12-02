@@ -124,6 +124,63 @@
     }
   }
 
+  /* --------------------------------------------------- product card depth
+     The shop photos are flat single-angle shots, so there is no real 360 view
+     to show. Instead the card gives a gentle parallax tilt under the pointer,
+     which reads as depth without pretending to be a turntable. Pointer-only:
+     touch devices keep the static image, and reduced-motion users get nothing. */
+  var finePointer = window.matchMedia
+    && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  var reducedMotion = window.matchMedia
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (finePointer && !reducedMotion) {
+    var MAX_TILT = 7; // degrees; any more and product text starts to warp
+
+    document.querySelectorAll('.product-card .media, .gallery-main').forEach(function (media) {
+      var img = media.querySelector('img');
+      if (!img) return;
+
+      var limit = media.classList.contains('gallery-main') ? 4 : MAX_TILT;
+      var frame = 0;
+
+      function paint(event) {
+        var box = media.getBoundingClientRect();
+        if (!box.width || !box.height) return;
+
+        // -1 … 1, where 0 is dead centre.
+        var px = (event.clientX - box.left) / box.width;
+        var py = (event.clientY - box.top) / box.height;
+        var tx = Math.min(1, Math.max(0, px));
+        var ty = Math.min(1, Math.max(0, py));
+
+        img.style.setProperty('--ry', ((tx - 0.5) * 2 * limit).toFixed(2) + 'deg');
+        img.style.setProperty('--rx', ((0.5 - ty) * 2 * limit * 0.7).toFixed(2) + 'deg');
+        media.style.setProperty('--mx', (tx * 100).toFixed(1) + '%');
+        media.style.setProperty('--my', (ty * 100).toFixed(1) + '%');
+      }
+
+      media.addEventListener('pointermove', function (event) {
+        if (frame) return;
+        frame = window.requestAnimationFrame(function () {
+          frame = 0;
+          paint(event);
+        });
+      });
+
+      media.addEventListener('pointerleave', function () {
+        if (frame) {
+          window.cancelAnimationFrame(frame);
+          frame = 0;
+        }
+        img.style.removeProperty('--rx');
+        img.style.removeProperty('--ry');
+        media.style.removeProperty('--mx');
+        media.style.removeProperty('--my');
+      });
+    });
+  }
+
   /* --------------------------------------------------- clear search box */
   document.querySelectorAll('input[type="search"]').forEach(function (input) {
     input.addEventListener('keydown', function (event) {
