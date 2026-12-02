@@ -375,3 +375,47 @@ describe('photo quality and zoom', () => {
     assert.match(js, /if \(media\.hasAttribute\('data-zoom'\)\) return;/, 'the tilt runs during zoom');
   });
 });
+
+describe('Cloudflare readiness', () => {
+  test('the Cloudflare build refuses to ship a link to the old host', () => {
+    /* The export bakes the host into every link and canonical. A build made for
+       github.io/<repo>/ is wrong on a custom domain in three separate ways, so
+       the script must verify rather than trust. */
+    const sh = fs.readFileSync(path.join(__dirname, '..', 'deliver', 'cf', 'build.sh'), 'utf8');
+    assert.match(sh, /leftover \/Sharritech\/ prefixes/);
+    assert.match(sh, /canonicals not on/);
+    assert.match(sh, /exit 1/, 'the script never fails');
+  });
+
+  test('the Cloudflare build passes an empty base and the real origin', () => {
+    /* Root-relative links come from SITE_BASE being empty. If someone "tidies"
+       that to /Sharritech or omits it, every link on the custom domain breaks.
+       The heavy end-to-end check is deliver/cf/build.sh, which verifies all 775
+       pages; a full 45 MB rebuild does not belong in the unit suite. */
+    const sh = fs.readFileSync(path.join(__dirname, '..', 'deliver', 'cf', 'build.sh'), 'utf8');
+    assert.match(sh, /^SITE_BASE= \\$/m, 'the build is not told to use the domain root');
+    assert.match(sh, /PUBLIC_ORIGIN="\$SITE"/);
+    assert.match(sh, /PUBLIC_SITE="\$SITE"/);
+    assert.match(sh, /cp "deliver\/cf\/\$f" "\$OUT\/\$f"/, 'control files are not copied in');
+  });
+
+  test('the 404 page claims no canonical address', () => {
+    /* It answers for every unknown URL, so it cannot name one address for
+       itself. An absolute canonical would point every mistyped URL at the home
+       page; a relative one is invalid markup. */
+    const build = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build-static.js'), 'utf8');
+    const from = build.indexOf("'404.html'");
+    const block = build.slice(from, build.indexOf("writePage('.nojekyll'", from));
+    assert.ok(block.includes('link rel="canonical"'), 'the block no longer mentions a canonical');
+    assert.ok(block.includes('.replace('), 'no stripping happens');
+    assert.ok(block.includes('og:url'), 'og:url is left pointing at one address');
+  });
+
+  test('the security headers ship with the static export', () => {
+    const headers = fs.readFileSync(path.join(__dirname, '..', 'deliver', 'cf', '_headers'), 'utf8');
+    for (const h of ['Content-Security-Policy', 'Strict-Transport-Security', 'X-Content-Type-Options']) {
+      assert.ok(headers.includes(h), `${h} missing from _headers`);
+    }
+    assert.match(headers, /\/media\/\*[\s\S]*immutable/, 'photos are not cached long');
+  });
+});

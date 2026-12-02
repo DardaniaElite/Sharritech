@@ -215,3 +215,22 @@ npm run migrate -- --apply
 Then restart the service. This imports the 235 products from `legacy/`, converts
 their photos to WebP and writes `data/store.json`. Set `DATA_DIR` to your
 persistent volume first (Render does this automatically via `render.yaml`).
+
+---
+
+## Option C — Cloudflare (static, custom domain)
+
+For a plain static shop on your own domain, Cloudflare is the cheapest and
+fastest option: no Node process, no sleeping free tier, free SSL.
+
+```bash
+./deliver/cf/build.sh https://sharri.tech
+```
+
+Then upload `cloudflare/` to Cloudflare Pages and point the domain at it.
+The full walkthrough, including the settings that break things if left alone,
+is in **[CLOUDFLARE.md](CLOUDFLARE.md)**.
+
+> The admin panel does not run here — it needs Node. Edit products on the Node
+> deployment (Option A or B) and rebuild, or use Cloudflare only for the shop
+> front and keep the admin on a subdomain.
