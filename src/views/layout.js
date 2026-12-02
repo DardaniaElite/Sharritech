@@ -11,23 +11,44 @@ const { t } = require('../i18n');
 
 const CATEGORY_NAV_LIMIT = 6;
 
-/** Brand link that respects the current locale. */
-function splitBrand(name) {
-  const clean = String(name || 'SharriTech').trim();
-  const match = clean.match(/^(.*?)(Tech|tech|TEK|Tech\.?)$/);
-  if (match && match[1].length >= 2) return [match[1], match[2]];
-  if (clean.length > 6) return [clean.slice(0, clean.length - 4), clean.slice(-4)];
-  return [clean, ''];
-}
+/** Brand link with an animated, accessible SharriTech symbol. */
+/**
+ * Brand mark.
+ *
+ * Kept as a template rather than built inline so the gradient id can be made
+ * unique per instance (see brandLink). The mark is inline SVG on purpose: it
+ * animates with CSS and needs no extra request.
+ */
+const MARK_TEMPLATE = `<svg class="brand-mark-svg" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+  <defs><linearGradient id="__GRADIENT_ID__" x1="7" y1="7" x2="41" y2="41" gradientUnits="userSpaceOnUse"><stop stop-color="#8BC5FF"/><stop offset=".52" stop-color="#4388F5"/><stop offset="1" stop-color="#765CF4"/></linearGradient></defs>
+  <rect class="brand-mark-bg" x="1" y="1" width="46" height="46" rx="14"/>
+  <path class="brand-mark-ridge" d="M9 31.5 17.4 15l6.1 11.3 5.4-9.1 10.1 14.3" fill="none" stroke="url(#__GRADIENT_ID__)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="brand-mark-spark" d="m29.4 8.8-2.1 6.1 5.1-1.1-4.2 7.1" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="brand-mark-orbit" cx="37.4" cy="10.8" r="2" fill="#8BC5FF"/>
+</svg>`;
 
-/** Brand link that respects the current locale. */
+/** Monotonic counter for gradient ids; one document has several brand marks. */
+let brandMarkSeq = 0;
+
 function brandLink(settings, locale) {
   const name = settings.brandName || 'SharriTech';
-  const [first, second] = splitBrand(name);
-  const mark = name.replace(/\s+/g, '').slice(0, 2).toUpperCase();
-  return html`
-    <a href="${localeHref('/', locale)}" class="brand">
-      <span class="brand-mark">${mark}</span>
+  const clean = String(name).trim();
+  const splitAt = clean.toLowerCase().lastIndexOf('tech');
+  const first = splitAt > 1 ? clean.slice(0, splitAt) : clean;
+  const second = splitAt > 1 ? clean.slice(splitAt) : '';
+  /*
+   * The mark is an inline SVG so it can animate, and an inline SVG that uses a
+   * gradient needs an id to reference. That id must be unique per instance:
+   * this logo renders in the header, the mobile drawer and the footer, so a
+   * hardcoded id put three identical ids in every document. The audit flags
+   * that as invalid HTML, and a duplicate id means the browser resolves
+   * url(#...) to whichever copy it found first.
+   */
+  const gradientId = `sharriMarkGradient-${(brandMarkSeq += 1)}`;
+  const mark = MARK_TEMPLATE.replace(/__GRADIENT_ID__/g, gradientId);  return html`
+    <a href="${localeHref('/', locale)}" class="brand"
+       aria-label="${name} — ${settings.tagline || 'Technology and home appliances'}">
+      ${raw(mark)}
       <span class="brand-text">
         <span class="brand-name">${first}<em>${second}</em></span>
         <span class="brand-tag">${settings.tagline || ''}</span>
