@@ -248,3 +248,51 @@ describe('db shapes', () => {
     assert.ok(store.audit.length <= 500);
   });
 });
+
+describe('store module layout', () => {
+  /* store.js is now a package. These guard the seam: the public entry point must
+     keep exposing the whole domain API, and the sub-modules must stay
+     independent of each other in one direction only. */
+  const store = require('../src/store');
+
+  test('every documented call site still resolves through the entry point', () => {
+    const expected = [
+      'publicUser', 'findUser', 'ensureSeedAdmin', 'createSession',
+      'getSessionByToken', 'destroySession', 'login', 'changePassword',
+      'productView', 'localizedName', 'listProducts', 'getProduct',
+      'createProduct', 'updateProduct', 'deleteProduct',
+      'categoryView', 'listCategories', 'createCategory', 'updateCategory',
+      'deleteCategory', 'categoryByIdOrSlug',
+      'missingSetup', 'updateSettings', 'createMessage', 'markMessageRead',
+      'deleteMessage', 'dashboardStats', 'dataQualityReport',
+    ];
+    for (const name of expected) {
+      assert.equal(typeof store[name], 'function', `store.${name} must be exported`);
+    }
+  });
+
+  test('users.js does not depend on the catalogue', () => {
+    // The whole point of the split: authentication can be reasoned about, and
+    // tested, without products existing at all.
+    const source = require('fs').readFileSync(
+      require('path').join(__dirname, '..', 'src', 'store', 'users.js'),
+      'utf8'
+    );
+    assert.doesNotMatch(source, /require\('\.\/(products|catalog|settings)'\)/);
+  });
+
+  test('no sub-module requires the index back', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const dir = path.join(__dirname, '..', 'src', 'store');
+    for (const file of fs.readdirSync(dir)) {
+      if (!file.endsWith('.js') || file === 'index.js') continue;
+      const source = fs.readFileSync(path.join(dir, file), 'utf8');
+      assert.doesNotMatch(
+        source,
+        /require\('\.\/index'\)|require\('\.\.\/store'\)/,
+        `${file} must not require the index back — that is a dependency cycle`
+      );
+    }
+  });
+});
