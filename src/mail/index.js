@@ -196,6 +196,76 @@ function sendLater(message) {
   });
 }
 
+/**
+ * What a failed connection most likely means, in one sentence.
+ *
+ * The shop receives the mail server's own words, which are precise but written
+ * for a postmaster: "535-5.7.8 Username and Password not accepted" does not say
+ * "Gmail wants an app password, not your account password", and every one of
+ * these failures otherwise looks identical from the admin panel. This maps the
+ * handful of errors that actually happen to the thing to change, and stays
+ * quiet when it does not recognise the error rather than inventing advice.
+ *
+ * It never includes the password: only the host, the port and the error text.
+ */
+function diagnose(result) {
+  if (!result || result.ok) return '';
+  const host = String(config.mail.host || '').toLowerCase();
+  const user = String(config.mail.user || '');
+  const code = String(result.code || '');
+  const text = String(result.message || result.error || '');
+  const gmail = /(^|\.)(gmail|googlemail)\.com$/.test(host) || /@(gmail|googlemail)\.com$/i.test(user);
+  const microsoft = /(outlook|hotmail|live|office365)\./.test(host) || /@(outlook|hotmail|live)\./i.test(user);
+
+  if (result.reason === 'not-configured') {
+    return 'SMTP_HOST is empty, so nothing is sent. Fill in the mail settings in .env and restart.';
+  }
+
+  /* A refused login. Google and Microsoft both answer 535 for "wrong password"
+     and for "this account may not use an app password", which need different
+     fixes, so the advice names both. */
+  if (/535|5\.7\.8|Invalid login|Username and Password not accepted|Authentication unsuccessful/i.test(text + code)) {
+    if (gmail) {
+      return (
+        'Gmail refused the password. It must be a 16-character app password from ' +
+        'myaccount.google.com/apppasswords, not the account password, and 2-Step ' +
+        'Verification has to be on first. A Google Workspace account usually cannot ' +
+        'create one at all.'
+      );
+    }
+    if (microsoft) {
+      return (
+        'Outlook refused the password. It must be an app password, which requires ' +
+        'two-step verification. Outlook has stopped offering app passwords on many ' +
+        'personal accounts — if the option is missing, use Gmail for sending instead.'
+      );
+    }
+    return 'The mail server refused the username or password. Check SMTP_USER and SMTP_PASS.';
+  }
+
+  /* A connection that never completed. On a home connection this is almost
+     always the provider or the network blocking port 587 outbound, not a wrong
+     setting. */
+  if (/ECONNECTION|ETIMEDOUT|ESOCKET|ECONNREFUSED|timeout|closed unexpectedly|Greeting never received/i.test(text + code)) {
+    return (
+      'The connection to the mail server did not complete. Either the port is blocked ' +
+      'on this network (many home and office connections block 587 — try 465 with ' +
+      'SMTP_SECURE=true) or SMTP_HOST is wrong. Loading the shop on a phone with mobile ' +
+      'data is a quick way to tell whether the network is the cause.'
+    );
+  }
+
+  if (/self.signed|UNABLE_TO_VERIFY|certificate/i.test(text)) {
+    return 'The mail server presented a certificate this machine does not trust. Check the clock and SMTP_HOST.';
+  }
+
+  if (/not found|Mailbox|sender|from/i.test(text) && /MAIL_FROM|from/i.test(text)) {
+    return 'The From address was rejected. MAIL_FROM must be the mailbox in SMTP_USER.';
+  }
+
+  return '';
+}
+
 /** Recent messages, newest first — used by the admin panel. */
 function recent(limit = 50) {
   const outbox = db.read().outbox;
@@ -277,6 +347,7 @@ async function sendTest(actor) {
 
 module.exports = {
   fromWarning,
+  diagnose,
   send,
   sendLater,
   isConfigured,

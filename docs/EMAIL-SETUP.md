@@ -41,10 +41,58 @@ never write the password to a file.
 
 ### C. App password, if the mailbox is a Google or Microsoft account
 
-Both providers refuse your normal password to a third-party app. Generate an
-**app password** (Google: *myaccount.google.com/apppasswords*; Microsoft: it
-requires 2-step verification and, for many tenants, SMTP AUTH enabled per
-mailbox). Use that as `SMTP_PASS`; it can be revoked in one click.
+Both providers refuse your normal password to a third-party app. You need an
+**app password**: 16 characters, shown once, revocable on its own without
+changing the account password. Use it as `SMTP_PASS`.
+
+---
+
+## 1b. Sending through Gmail
+
+This is the shortest path for a shop that already has a Gmail account, and it
+avoids a mailbox on the web host entirely.
+
+**Before anything: 2-Step Verification.** App passwords do not exist without
+it. Turn it on at <https://myaccount.google.com/security>.
+
+**Then create the app password.** Open
+<https://myaccount.google.com/apppasswords>, name it `SharriTech`, and copy the
+16 characters Google shows. It is shown once; if it is lost, delete it and make
+another. Spaces are not part of it.
+
+**A Google Workspace account** (your own domain on Gmail) usually has this
+option switched off by the administrator, and sometimes has SMTP blocked
+altogether. If the page says app passwords are unavailable, Gmail cannot be used
+here — use the web host's mailbox (section A) instead.
+
+In `.env`:
+
+```env
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=your-address@gmail.com
+SMTP_PASS=xxxxxxxxxxxxxxxx
+MAIL_FROM=SharriTech <your-address@gmail.com>
+MAIL_ORDERS_TO=sharritech@outlook.com
+```
+
+`MAIL_FROM` **must** be the Gmail address itself. Gmail rewrites or rejects a
+From it does not own for the account, so leaving the Outlook address there means
+customers receive mail that looks like it came from somewhere else, or nothing
+at all. The admin panel warns about exactly this case.
+
+`MAIL_ORDERS_TO` can stay on a different provider — it is only where the shop's
+copy goes, and the shop's inbox does not have to be the sending mailbox.
+
+**Limits worth knowing.** A personal Gmail account sends roughly 500 messages a
+day, and Google throttles bursts. Three emails per order means a few hundred
+orders a day is the ceiling; past that, a transactional sender is needed and
+only these values change.
+
+**Restart the server** after editing `.env`, then use *Admin → Email → Check the
+connection*. The panel shows the server's own error and, underneath it, a
+sentence naming what to change.
 
 ---
 
@@ -72,7 +120,7 @@ Plesk this is *Domains → sharri.tech → Mail → DKIM*, plus an SPF record of
 Once the variables are set and the app restarted:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:5557/admin/email   # 200 = the page renders
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/admin/email   # 200 = the page renders
 ```
 
 Then, signed in as admin, **Admin → Email → “Send a test message”**. It sends
@@ -87,6 +135,7 @@ Common failures and what they mean:
 | --- | --- |
 | `Invalid login: 535` | Wrong password, or a normal password where an app password is required |
 | `Connection timeout` | Port blocked by the host — try `465`/`true` instead of `587`/`false` |
+| `ECONNECTION` / *Connection closed unexpectedly* | The same thing on a network that closes the socket immediately. Many home and office connections block outbound 587. Try `465` with `SMTP_SECURE=true`, or test on mobile data to tell a blocked network from a wrong setting |
 | `Mailbox not found` | `MAIL_FROM` is not an address the server is allowed to send as |
 | `Message accepted`, but no email | SPF/DKIM — check the spam folder before changing anything |
 

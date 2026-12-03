@@ -1060,8 +1060,12 @@ router.get('/email', (req, res) => {
      cookie rather than made part of the URL: a mail host's error text belongs
      to this screen, and a redirect keeps the POST from being replayed on
      refresh. */
-  const diag = takeOnce(req, 'mailDiag');
-  const testResult = takeOnce(req, 'mailTest');
+  /* res is part of the call: takeOnce clears the cookie it read, and without
+     the argument the name landed in res's slot, so it looked for a cookie
+     called st_undefined and every diagnostic result was discarded. The panel
+     said "not checked yet" no matter how many times the check was run. */
+  const diag = takeOnce(req, res, 'mailDiag');
+  const testResult = takeOnce(req, res, 'mailTest');
   renderAdmin(req, res, views.outboxPage, {
     messages: mail.recent(100),
     configured: mail.isConfigured(),
@@ -1071,6 +1075,9 @@ router.get('/email', (req, res) => {
        way order mail ends up rewritten or in spam, and it is invisible until a
        customer says they got nothing. Say it here, where the settings are. */
     fromWarning: mail.fromWarning(),
+    /* The server's own words are precise but written for a postmaster; this is
+       the sentence that names what to change. */
+    mailAdvice: mail.diagnose(diag || testResult || null),
   });
 });
 

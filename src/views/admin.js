@@ -1495,7 +1495,7 @@ function shiftsPage({ user, stats, flash, shifts = [], filter = '', workers = []
   });
 }
 
-function outboxPage({ user, stats, messages, flash, configured, diagnostic, testResult, fromWarning }) {
+function outboxPage({ user, stats, messages, flash, configured, diagnostic, testResult, fromWarning, mailAdvice = '' }) {
   const STATUS = {
     sent: { label: 'Dërguar', cls: 'tag-ok' },
     logged: { label: 'Regjistruar (pa SMTP)', cls: 'tag-brand' },
@@ -1521,6 +1521,12 @@ function outboxPage({ user, stats, messages, flash, configured, diagnostic, test
       ${fromWarning
         ? html`<div class="alert alert-warn">
             <b>Adresa e dërguesit.</b> ${fromWarning}
+          </div>`
+        : ''}
+
+      ${mailAdvice
+        ? html`<div class="alert alert-err">
+            <b>Çfarë të ndryshoni.</b> ${mailAdvice}
           </div>`
         : ''}
 
