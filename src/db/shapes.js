@@ -71,7 +71,7 @@ function emptyStore() {
       tagline: 'Elektronikë & Pajisje Shtëpiake',
       phone: '+383 XX XXX XXX',
       whatsapp: '',
-      email: 'info@sharritech.com',
+      email: 'sharritech@outlook.com',
       address: 'Rr. Shembull 1, Prishtinë, Kosovë',
       hours: 'Hën–Sht: 09:00–20:00',
       instagram: '',
@@ -82,12 +82,31 @@ function emptyStore() {
       statsYears: 10,
       defaultLocale: config.defaults.locale,
       maintenance: false,
+      /* Cookie consent and the nearest-branch helper are both optional. The
+         helper exists to be useful, never to gate anything: nothing on the site
+         refuses a visitor for declining it. */
+      cookieNotice: true,
+      branchHelper: false,
     },
     users: [],
+    /* Shoppers. Separate from `users` so nothing that signs up on the storefront
+       can ever become staff. */
+    customers: [],
     sessions: [],
     categories: [],
     products: [],
     messages: [],
+    orders: [],
+    devices: [],
+    challenges: [],
+    /* Courier duty shifts and requests to join the staff. */
+    shifts: [],
+    staffRequests: [],
+    /* Password reset tokens, stored hashed. */
+    resets: [],
+    /* Every email the shop sent or would have sent, so "did they get it?" has an
+       answer and a half-configured mailbox loses nothing. */
+    outbox: [],
     audit: [],
   };
 }

@@ -28,7 +28,20 @@ const DB_FILE = path.join(config.dataDir, 'store.db');
 
 /** Collections that live in their own table, in the order the document lists them. */
 const TABLES = {
-  users: ['username', 'displayName', 'email', 'role', 'passwordHash'],
+  users: [
+    'username', 'displayName', 'email', 'role', 'passwordHash',
+    /* Second factor. `totpSecret` empty means 2FA is not enrolled, which is
+       the only state that existed before this feature. */
+    'totpSecret', 'totpSecretPending', 'totpEnrolledAt', 'recoveryCodes',
+  ],
+  devices: [
+    'userId', 'tokenHash', 'label', 'userAgent', 'firstIp', 'lastIp',
+    'createdAt', 'lastSeenAt', 'revokedAt',
+    /* Set while a device waits to be approved by an already-trusted browser;
+       the waiting browser trades this id for its cookie. */
+    'claimId',
+  ],
+  challenges: ['userId', 'needsCode', 'needsApproval', 'attempts', 'ip', 'userAgent', 'createdAt'],
   sessions: ['userId', 'tokenHash', 'csrf', 'createdAt', 'expiresAt', 'ip', 'userAgent'],
   categories: ['slug', 'name', 'nameEn', 'nameDe', 'description', 'icon', 'sortOrder'],
   products: [
@@ -37,11 +50,19 @@ const TABLES = {
     'featured', 'hidden', 'visible', 'legacyUrl', 'createdAt', 'updatedAt',
   ],
   messages: ['name', 'email', 'phone', 'subject', 'message', 'locale', 'read', 'createdAt', 'ip'],
+  /* An order is a nested document: priced lines and a status history. Both are
+     stored as JSON text rather than modelled as child tables, because nothing
+     ever queries an individual line — the whole order is read and rendered. */
+  orders: [
+    'number', 'status', 'name', 'phone', 'email', 'fulfilment', 'address', 'city',
+    'note', 'branch', 'locale', 'lines', 'subtotal', 'count', 'ip', 'location',
+    'createdAt', 'updatedAt', 'history',
+  ],
   audit: ['actor', 'action', 'detail', 'at'],
 };
 
 /** Columns stored as JSON text rather than a native type. */
-const JSON_COLUMNS = new Set(['specs', 'images']);
+const JSON_COLUMNS = new Set(['specs', 'images', 'lines', 'location', 'history', 'recoveryCodes']);
 
 /**
  * Values used when a row arrives without a NOT NULL column.
@@ -62,6 +83,9 @@ const NOT_NULL_DEFAULTS = {
   categories: { slug: '', name: '', createdAt: () => nowIso(), updatedAt: () => nowIso() },
   products: { slug: '', name: '', createdAt: () => nowIso(), updatedAt: () => nowIso() },
   messages: { name: '', message: '', createdAt: () => nowIso() },
+  orders: { number: '', name: '', createdAt: () => nowIso(), updatedAt: () => nowIso() },
+  devices: { userId: '', tokenHash: '', createdAt: () => nowIso(), lastSeenAt: () => nowIso() },
+  challenges: { userId: '', createdAt: () => nowIso(), attempts: 0 },
   audit: { at: () => nowIso() },
 };
 
@@ -111,6 +135,10 @@ function createSchema() {
       passwordHash TEXT NOT NULL,
       mustChangePassword INTEGER DEFAULT 1,
       lastLoginAt TEXT, passwordChangedAt TEXT,
+      /* Second factor. An empty secret means not enrolled — the state every
+         account was in before this existed. */
+      totpSecret TEXT, totpSecretPending TEXT, totpEnrolledAt TEXT,
+      recoveryCodes TEXT,
       createdAt TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS sessions (
@@ -161,6 +189,40 @@ function createSchema() {
     CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(createdAt);
     CREATE INDEX IF NOT EXISTS idx_messages_read ON messages(read);
 
+    CREATE TABLE IF NOT EXISTS devices (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL, tokenHash TEXT NOT NULL,
+      label TEXT, userAgent TEXT, firstIp TEXT, lastIp TEXT,
+      createdAt TEXT NOT NULL, lastSeenAt TEXT,
+      revokedAt TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_devices_token ON devices(tokenHash);
+    CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(userId);
+
+    /* Half-finished logins. Never a session: everything in here is worth
+       nothing once it expires, and it is deleted the moment it is used. */
+    CREATE TABLE IF NOT EXISTS challenges (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      needsCode INTEGER DEFAULT 0, needsApproval INTEGER DEFAULT 0,
+      attempts INTEGER DEFAULT 0,
+      ip TEXT, userAgent TEXT, createdAt TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_challenges_created ON challenges(createdAt);
+
+    CREATE TABLE IF NOT EXISTS orders (
+      id TEXT PRIMARY KEY,
+      number TEXT NOT NULL, status TEXT DEFAULT 'new',
+      name TEXT NOT NULL, phone TEXT, email TEXT,
+      fulfilment TEXT, address TEXT, city TEXT, note TEXT, branch TEXT, locale TEXT,
+      lines TEXT, subtotal REAL DEFAULT 0, count INTEGER DEFAULT 0,
+      ip TEXT, location TEXT,
+      createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL,
+      history TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(createdAt);
+    CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
+
     CREATE TABLE IF NOT EXISTS audit (
       id TEXT PRIMARY KEY, actor TEXT, action TEXT, detail TEXT, at TEXT NOT NULL
     );
@@ -180,11 +242,36 @@ function setMeta(store) {
   const upsert = db.prepare(
     'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
   );
+  migrateColumns();
   for (const [key, value] of Object.entries(store.settings || {})) {
     upsert.run(`settings.${key}`, JSON.stringify(value));
   }
   upsert.run('version', String(store.version || STORE_VERSION));
   upsert.run('updatedAt', store.updatedAt || nowIso());
+}
+
+/**
+ * Columns added to an existing table after it first shipped.
+ *
+ * `CREATE TABLE IF NOT EXISTS` does nothing to a table that already exists, so a
+ * shop that has been running would never gain the new column and every write
+ * would drop it. Adding it here keeps upgrades working without a migration step
+ * the operator has to remember.
+ */
+function migrateColumns() {
+  const additions = [
+    ['devices', 'claimId', 'TEXT'],
+    ['users', 'totpSecret', 'TEXT'],
+    ['users', 'totpSecretPending', 'TEXT'],
+    ['users', 'totpEnrolledAt', 'TEXT'],
+    ['users', 'recoveryCodes', 'TEXT'],
+  ];
+  for (const [table, column, type] of additions) {
+    if (!tableColumns(table).has(column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      delete knownColumns[table];
+    }
+  }
 }
 
 function tableColumns(table) {
@@ -248,6 +335,7 @@ function readDocument() {
   // Preserve the document's orders that SQL does not model: messages newest
   // first, audit newest first, products newest first.
   document.messages.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  document.orders.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   document.audit.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   document.products.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   return document;
@@ -293,7 +381,7 @@ function writeDocument(store) {
 
   db.transaction(() => {
     // Categories before products (foreign key), users before sessions.
-    for (const table of ['categories', 'products', 'users', 'sessions', 'messages', 'audit']) {
+    for (const table of ['categories', 'products', 'users', 'sessions', 'devices', 'challenges', 'messages', 'orders', 'audit']) {
       insert(table, store[table]);
     }
     setMeta({ ...store, updatedAt: nowIso() });

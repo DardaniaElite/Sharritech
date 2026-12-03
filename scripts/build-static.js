@@ -47,6 +47,13 @@ const MEDIA_ROOT = 'media';
 
 process.env.SITE_BASE = BASE;
 
+/* The export has no accounts and no sessions, and it must still render the
+   checkout shell — a static host cannot take an order, but the cart's "go to
+   checkout" button has to point at a page that explains that. This flag is the
+   one thing that lets /porosit render without a signed-in shopper, and it is
+   set here, by the build, and nowhere else. */
+process.env.STATIC_EXPORT = '1';
+
 /* Absolute URLs (canonical, og:url, JSON-LD) are rendered by the app from the
    request it received. In an export that request is always to localhost, so the
    app is told PUBLIC_URL before it loads config and the markup carries the real
@@ -85,18 +92,39 @@ function rewriteUrls(html, locale = 'sq') {
   const prefix = BASE; // '' when exporting for a real server or custom domain
   let staticFormId = 0;
 
-  // Language switcher links: on a static host, point them at the sibling file
-  // for that language instead of a ?lang= query nothing can read.
+  /* Every attribute that holds a URL a script may later follow, not just the
+     hrefs a browser follows on click. A list here was quietly wrong twice: a
+     saved German product reopened in Albanian, and the fifth comparison item
+     redirected to a route the static host does not serve. Naming the attributes
+     once, and adding the ones this site actually uses, is cheaper than finding
+     the next one in production.
+
+     Language switcher links: on a static host, point them at the sibling file
+     for that language instead of a ?lang= query nothing can read. */
+  const URL_ATTRS = 'href|src|action|data-url|data-image|data-share-url|data-compare-url';
+  /* Only the quoted value is rewritten. An earlier version also matched the
+     tail of the tag, and because a product page has several data-* attributes
+     inside one <button>, a match on data-url ran on past its own closing quote
+     and consumed the data-compare-url after it — the header link swallowed the
+     toolbar, the toolbar swallowed itself. A lookahead for the closing quote
+     keeps every value an island. */
   const localeLinks = (markup) =>
     markup.replace(
-      /(<a\s[^>]*href=")([^"]*?)(\?lang=(sq|en|de))("[^>]*>)/g,
-      (whole, before, path, query, locale, after) => {
+      /* The whole quoted value, so that a second query parameter is kept:
+         "/produkte?lang=de&sort=newest" has to become
+         "/produkte-de.html?sort=newest", not "/produkte-de.html". */
+      new RegExp(`((?:${URL_ATTRS})=")([^"?#]*)([^"]*?)([?&]lang=(sq|en|de))&?([^"]*)(?=")`, 'g'),
+      (whole, before, path, middle, query, locale, after) => {
         // "/" or "/Sharritech/" (the home page) becomes index[-xx].html
         let base = path.replace(/-[a-z]{2}\.html$/, '.html');
         if (base === '' || base.endsWith('/')) base = `${base}index.html`;
         const target =
           locale === 'sq' ? base : base.replace(/\.html$/, '') + `-${locale}.html`;
-        return `${before}${target}${after}`;
+        /* Whatever followed the language — a sort order, a search term — is
+           still a query this page's own file shows correctly, so it survives as
+           a normal query string on the sibling file. */
+        const rest = `${middle}${after}`.replace(/^&+|&+$/g, '');
+        return `${before}${target}${rest ? `?${rest}` : ''}`;
       }
     );
 
@@ -106,12 +134,28 @@ function rewriteUrls(html, locale = 'sq') {
        after filling in the enquiry form and pressing Send. The feedback form is
        therefore not submitted at all; a notice points at the phone and email
        that actually work, and js/site.js turns Send into a mailto: draft. */
-    .replace(/<form([^>]*?)\bmethod="post"/gi, (match, attrs) => {
+    /* The whole opening tag is matched, then `action` is dropped from it. The
+       action is what turned a GET into a search ("the form now submits, so it
+       must be a search box"), and a form is not identifiable from the attributes
+       that happen to precede method="post" — the checkout form carries
+       data-checkout-form at the end of the tag. */
+    .replace(/<form\b[^>]*>/gi, (tag) => {
+      if (!/\bmethod="post"/i.test(tag)) return tag;
       const id = staticFormId++;
-      return `<form${attrs} method="get" data-static-contact="${id}"`;
+      const stripped = tag.replace(/\s+action="[^"]*"/i, '').replace(/\bmethod="post"/i, 'method="get"');
+      /* The checkout form has somewhere real to go: site.js turns Send into an
+         order email. The enquiry form does not, so it gets the notice instead. */
+      if (/data-checkout-form/.test(tag)) {
+        return stripped.replace(/>$/, ' data-static-checkout>');
+      }
+      return stripped.replace(/>$/, ` data-static-contact="${id}">`);
     })
-    // links and asset references
-    .replace(/(href|src|action)="\/([^"]*)"/g, (match, attr, rest) => {
+    /* links and asset references
+       data-url / data-image carry the same values for scripts (the saved-items
+       heart, the wishlist grid), so a static export has to move them with the
+       rest. Left alone they would point at /produkt/… with no .html and at the
+       server's /uploads/ path, which a static host does not serve. */
+    .replace(new RegExp(`(${URL_ATTRS})="/([^"]*)"`, 'g'), (match, attr, rest) => {
       // already absolute (protocol-relative) — leave alone
       if (rest.startsWith('/')) return match;
 
@@ -130,10 +174,12 @@ function rewriteUrls(html, locale = 'sq') {
         return `${attr}="${prefix}/${target}${tail}"`;
       }
       if (attr === 'action') {
-        // A GET form on a static host has no server to submit to. Leave the
-        // action empty so the browser stays on this page and reposts to it,
-        // where js/site.js handles the search client-side.
-        return 'data-static-form="1"';
+        /* A GET form on a static host has no server to submit to. The search
+           box is handled client-side; when the page has no catalogue of its
+           own (the home page, a product page), the handler needs to know where
+           the whole catalogue lives. Every other action is a search action. */
+        return 'data-static-form="1" data-static-search-target="' +
+          `${prefix}/${target.replace(/\/$/, '')}.html"`;
       }
       // a route: give it its .html extension, because GitHub Pages has no router
       return `${attr}="${prefix}/${target.replace(/\/$/, '')}.html${tail}"`;
@@ -178,6 +224,36 @@ function rewriteUrls(html, locale = 'sq') {
     .replace(
       /(<form[^>]*data-static-contact="(\d+)"[^>]*>)/g,
       (match, tag) => `${tag}<p class="static-notice" role="status">${staticNotice(locale)}</p>`
+    )
+    /* An order form is different: site.js turns Send into an email to the shop,
+       so the notice must not say the form goes nowhere. It explains where the
+       order is about to go instead. */
+    .replace(
+      /(<form[^>]*data-static-checkout[^>]*>)/g,
+      (match, tag) =>
+        `${tag.replace('data-static-checkout', 'data-static-checkout data-shop-email="' +
+          escapeHtml(SHOP_EMAIL) + '"')}` +
+        `<p class="static-notice" role="status">${checkoutNotice(locale)}</p>`
+    )
+    /* An account link has nowhere to go here: there is no server holding a
+       session. Point it at the checkout shell, which is the page that already
+       explains this deployment takes orders by phone, and say so once at the
+       top of that page rather than 789 times in a header it cannot satisfy. */
+    /* By the time this runs, the earlier passes have already turned /llogaria
+       into /Sharritech/llogaria-en.html, so every spelling has to match: with
+       or without a base prefix, with the language as a suffix or a query. */
+    .replace(
+      /(href=")(?:[^"]*\/)?llogaria(?:-(en|de))?(?:\.html)?(?:\?lang=(sq|en|de))?"/g,
+      (match, attr, suffixLang) => {
+        const files = localeFiles(`${prefix}/porosit`);
+        return `${attr}${files[suffixLang || locale]}"`;
+      }
+    )
+    /* Said once, above the form: on this host there is no basket behind it, so
+       the visitor should know before typing an address into it. */
+    .replace(
+      /(<form[^>]*data-static-checkout[^>]*>)/g,
+      (match) => `${match}<p class="static-notice" role="status">${accountNotice(locale)}</p>`
     );
 }
 
@@ -188,11 +264,47 @@ function rewriteUrls(html, locale = 'sq') {
  * press Send into a 405. The phone number and email are the real contact routes
  * on this deployment, and both are already on the same page.
  */
+/** Where an order goes from a static host: the shop's own inbox. */
+const SHOP_EMAIL = 'sharritech@outlook.com';
+
+/**
+ * The order form's notice on a static host.
+ *
+ * Not the enquiry wording: this form does have somewhere to go. Pressing Send
+ * opens a mail draft addressed to the shop, with the lines and the visitor's
+ * details already in it.
+ */
+function checkoutNotice(locale) {
+  const text = {
+    sq: `Katalog statik: kur të dërgoni, hapet email-i juaj me porosinë të gatshme për ${SHOP_EMAIL}. Nëse preferoni, telefononi.`,
+    en: `Static catalogue: pressing Send opens your email app with the order ready to go to ${SHOP_EMAIL}. You can always phone instead.`,
+    de: `Statischer Katalog: Beim Senden öffnet sich Ihr E-Mail-Programm mit der fertigen Bestellung an ${SHOP_EMAIL}. Sie können auch einfach anrufen.`,
+  };
+  return escapeHtml(text[locale] || text.sq);
+}
+
+/**
+ * Accounts are a server feature.
+ *
+ * The header links to the account page on every page, and the link is right —
+ * on the real shop. On a static host there is no session to look up and no
+ * order to show, so the link is pointed at the checkout shell, which already
+ * explains the catalogue has no basket behind it, and this notice says why.
+ */
+function accountNotice(locale) {
+  const text = {
+    sq: 'Llogaritë dhe porositë online kërkojnë faqen e plotë të dyqanit. Këtu mund të shikoni katalogun; porositë merren me telefon ose email.',
+    en: 'Accounts and online orders live on the full shop. This is the catalogue; orders are taken by phone or email.',
+    de: 'Konten und Online-Bestellungen gibt es im vollständigen Shop. Hier ist der Katalog; Bestellungen nehmen wir per Telefon oder E-Mail an.',
+  };
+  return escapeHtml(text[locale] || text.sq);
+}
+
 function staticNotice(locale) {
   const text = {
-    sq: 'Kjo faqe është katalog statik: formulari nuk dërgohet. Na shkruani në info@sharritech.com ose telefononi.',
-    en: 'This is a static catalogue: the form cannot be sent. Email info@sharritech.com or phone us instead.',
-    de: 'Dies ist ein statischer Katalog: Das Formular kann nicht gesendet werden. Schreiben Sie an info@sharritech.com oder rufen Sie an.',
+    sq: 'Kjo faqe është katalog statik: formulari nuk dërgohet. Na shkruani në sharritech@outlook.com ose telefononi.',
+    en: 'This is a static catalogue: the form cannot be sent. Email sharritech@outlook.com or phone us instead.',
+    de: 'Dies ist ein statischer Katalog: Das Formular kann nicht gesendet werden. Schreiben Sie an sharritech@outlook.com oder rufen Sie an.',
   };
   return escapeHtml(text[locale] || text.sq);
 }
@@ -302,6 +414,22 @@ async function main() {
     await exportPage('/produkte', 'produkte.html', 'perPage=400');
     await exportPage('/kontakt', 'kontakt.html');
     await exportPage('/rreth-nesh', 'rreth-nesh.html');
+    /* Saved items is a shell that site.js fills from the visitor's own browser
+       storage. Exporting it keeps the header's heart link from 404ing on the
+       static host; the list itself is still built client-side. */
+    await exportPage('/te-preferuar', 'te-preferuar.html');
+    /* Same shell pattern as the saved items: the table is built from the
+       visitor's own list. */
+    await exportPage('/krahaso', 'krahaso.html');
+    /* The cart is the one page the header links to from every other page, and
+       it is a client-side shell: the server renders an empty cart, js/site.js
+       fills it from storage. Without this file every "cart" link in the export
+       was a 404 — 781 of them. */
+    await exportPage('/shporta', 'shporta.html');
+    /* Checkout, for the same reason: the cart links to it. The build rewrites
+       its POST to a GET with a notice pointing at the phone number, because a
+       static host cannot take an order. */
+    await exportPage('/porosit', 'porosit.html');
 
     for (const category of categories) {
       await exportPage(`/kategoria/${category.slug}`, `kategoria/${category.slug}.html`, 'perPage=400');
@@ -363,10 +491,19 @@ async function main() {
     }
     console.log(`Photos verified: ${seen.size} referenced image(s) present`);
 
+
     copyDir(path.join(ROOT, 'public', 'css'), path.join(OUT, 'css'));
     copyDir(path.join(ROOT, 'public', 'js'), path.join(OUT, 'js'));
     copyDir(path.join(ROOT, 'public', 'fonts'), path.join(OUT, 'fonts'));
-    for (const file of ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'manifest.webmanifest']) {
+    for (const file of [
+      'favicon.ico',
+      'favicon.svg',
+      'apple-touch-icon.png',
+      'icon-192.png',
+      'icon-512.png',
+      'manifest.webmanifest',
+      'hero-products.webp',
+    ]) {
       const source = path.join(ROOT, 'public', file);
       if (fs.existsSync(source)) fs.copyFileSync(source, path.join(OUT, file));
     }
@@ -452,8 +589,12 @@ function checkLinks() {
     const html = fs.readFileSync(file, 'utf8');
     for (const match of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
       let url = match[1];
-      if (!url.startsWith(BASE) || !BASE) continue;
-      url = url.slice(BASE.length);
+      /* BASE is '' for a domain-root build, so the old guard `|| !BASE`
+         skipped every single link exactly when the site was being built for
+         its real address. The check now strips BASE only when there is one, and
+         verifies root-relative links in both cases. */
+      if (BASE && url.startsWith(BASE)) url = url.slice(BASE.length);
+      else if (!url.startsWith('/')) continue; // external or relative
       if (url.startsWith('//')) continue;
       const [target] = url.split(/[?#]/);
       const relative = path.relative(OUT, file);

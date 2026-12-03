@@ -128,6 +128,32 @@ function normalizeImages(raw, fallbackImages = []) {
   return cleaned.length ? Array.from(new Set(cleaned)).slice(0, config.uploads.maxFiles) : fallbackImages;
 }
 
+
+/**
+ * Frames of a real turntable, in rotation order.
+ *
+ * Kept apart from `images` on purpose. `images` is "photos of this product" —
+ * one per angle a photographer took, shown as thumbnails. A spin is a different
+ * thing: eight or more frames of the SAME product from evenly spaced angles,
+ * which is the only thing that can be scrubbed without lying about the object.
+ *
+ * So the normaliser refuses anything that is not a turntable. A product with
+ * two photos is not rotatable, and a viewer built on two frames would flicker
+ * between them and call it a circle. Below MIN_SPIN_FRAMES the list is dropped
+ * and the 360 button does not render at all.
+ */
+const MIN_SPIN_FRAMES = 8;
+
+function normalizeSpins(raw, fallback = []) {
+  const list = Array.isArray(raw) ? raw : [];
+  const cleaned = list
+    .map((f) => String(f || '').trim())
+    .filter((f) => /^\/?uploads\/[a-z0-9._-]+$/i.test(f))
+    .map((f) => `/uploads/${f.replace(/^\/?uploads\//i, '')}`);
+  const unique = Array.from(new Set(cleaned));
+  return unique.length >= MIN_SPIN_FRAMES ? unique : fallback;
+}
+
 function productView(product, opts = {}) {
   const category = product.categoryId ? categoryByIdOrSlug(product.categoryId) : null;
   return {
@@ -149,6 +175,8 @@ function productView(product, opts = {}) {
     specs: product.specs || [],
     images: product.images || [],
     image: (product.images && product.images[0]) || product.image || '',
+    /* Empty unless the product has a real turntable; see normalizeSpins. */
+    spin: Array.isArray(product.spin) && product.spin.length >= MIN_SPIN_FRAMES ? product.spin : [],
     stock: product.stock || 'in',
     featured: Boolean(product.featured),
     hidden: Boolean(product.hidden),
@@ -257,6 +285,7 @@ async function createProduct(payload, actor) {
       description: security.cleanMultiline(payload.description, 4000),
       specs: normalizeSpecs(payload.specs),
       images: normalizeImages(payload.images),
+      spin: normalizeSpins(payload.spin, []),
       stock: normalizeStock(payload.stock),
       featured: Boolean(payload.featured),
       hidden: Boolean(payload.hidden),
@@ -301,6 +330,9 @@ async function updateProduct(id, payload, actor) {
     }
     if (payload.specs !== undefined) product.specs = normalizeSpecs(payload.specs);
     if (payload.images !== undefined) product.images = normalizeImages(payload.images, product.images);
+    /* `null` or an empty list clears the turntable; anything shorter than a real
+       turntable also clears it rather than storing a two-frame "spin". */
+    if (payload.spin !== undefined) product.spin = normalizeSpins(payload.spin, []);
     if (payload.stock !== undefined) product.stock = normalizeStock(payload.stock);
     if (payload.featured !== undefined) product.featured = Boolean(payload.featured);
     if (payload.hidden !== undefined) product.hidden = Boolean(payload.hidden);

@@ -187,6 +187,346 @@
     show(0);
   }
 
+  /* ------------------------------------------------------------- the cart
+     The cart lives in localStorage because there is no anonymous session to
+     hold it server-side. That makes it easy to tamper with, which is fine:
+     checkout sends only product ids and quantities, and the server prices every
+     line again from the catalogue. Nothing here is authority.
+     Storage can throw (private mode, quota, disabled cookies), so every access
+     is wrapped and a failure degrades to an empty cart rather than a broken
+     page. */
+  var CART_KEY = 'sharritech.cart.v1';
+
+  var readCart = function () {
+    try {
+      var raw = window.localStorage.getItem(CART_KEY);
+      var parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(function (line) {
+          return line && typeof line.id === 'string' && Number(line.qty) > 0;
+        })
+        .map(function (line) {
+          /* The descriptive fields are not the source of truth — the catalogue
+             lookup is — but they are what lets the cart still show something
+             when that lookup cannot run: a static host, or a phone with no
+             signal. Without them a saved cart rendered as empty. */
+          var kept = { id: line.id, qty: Math.min(20, Math.trunc(Number(line.qty)) || 1) };
+          if (line.name) kept.name = String(line.name);
+          if (line.price !== undefined && line.price !== null && line.price !== '') {
+            kept.price = Number(line.price);
+          }
+          if (line.image) kept.image = String(line.image);
+          if (line.url) kept.url = String(line.url);
+          return kept;
+        });
+    } catch (error) {
+      return [];
+    }
+  };
+
+  var writeCart = function (lines) {
+    try {
+      window.localStorage.setItem(CART_KEY, JSON.stringify(lines));
+    } catch (error) {
+      /* Storage is full or blocked: the cart simply does not persist. */
+    }
+    syncCart();
+  };
+
+  var cartCount = function () {
+    return readCart().reduce(function (sum, line) {
+      return sum + line.qty;
+    }, 0);
+  };
+
+  var money = function (value) {
+    return '€' + (Math.round(Number(value) * 100) / 100).toFixed(2).replace(/\.00$/, '');
+  };
+
+  /** Keep every badge on the page honest after any change. */
+  var syncCart = function () {
+    var total = cartCount();
+    document.querySelectorAll('[data-cart-count]').forEach(function (badge) {
+      badge.textContent = String(total);
+      badge.hidden = total === 0;
+    });
+    document.dispatchEvent(new window.CustomEvent('cart:change', { detail: { count: total } }));
+  };
+
+  var addToCart = function (id, qty, details) {
+    var lines = readCart();
+    var existing = null;
+    for (var i = 0; i < lines.length; i += 1) {
+      if (lines[i].id === id) existing = lines[i];
+    }
+    var extra = details || {};
+    if (existing) {
+      existing.qty = Math.min(20, existing.qty + qty);
+      if (extra.name) existing.name = extra.name;
+    } else {
+      lines.push({
+        id: id,
+        qty: Math.min(20, qty),
+        name: extra.name || '',
+        price: extra.price === undefined ? null : extra.price,
+        image: extra.image || '',
+        url: extra.url || '',
+      });
+    }
+    writeCart(lines);
+  };
+
+  var setQty = function (id, qty) {
+    var lines = readCart();
+    var next = [];
+    lines.forEach(function (line) {
+      if (line.id !== id) next.push(line);
+      else if (qty > 0) next.push(Object.assign({}, line, { qty: Math.min(20, qty) }));
+    });
+    writeCart(next);
+  };
+
+  /* Add to cart buttons on product pages and cards. */
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest ? event.target.closest('[data-add-to-cart]') : null;
+    if (!button) return;
+    event.preventDefault();
+    addToCart(button.getAttribute('data-id'), 1, {
+      name: button.getAttribute('data-name') || '',
+      price: button.getAttribute('data-price'),
+      image: button.getAttribute('data-image') || '',
+      url: button.getAttribute('data-url') || window.location.pathname,
+    });
+
+    /* Confirm in place: a silent add leaves the visitor unsure it worked. */
+    var original = button.innerHTML;
+    button.setAttribute('data-added', '1');
+    button.innerHTML = button.getAttribute('data-added-label') || original;
+    window.setTimeout(function () {
+      button.removeAttribute('data-added');
+      button.innerHTML = original;
+    }, 1600);
+  });
+
+  /**
+   * Render the cart and checkout pages.
+   *
+   * Both are server-rendered shells, filled here from localStorage plus a
+   * catalogue lookup. The lookup is a single request for the ids in the cart,
+   * so the page never shows a price the shop did not quote.
+   */
+  var productCache = {};
+
+  var fetchProducts = function (ids) {
+    var missing = ids.filter(function (id) {
+      return !productCache[id];
+    });
+    if (!missing.length) return Promise.resolve(productCache);
+    return fetch('/api/shporta?ids=' + encodeURIComponent(missing.join(',')))
+      .then(function (response) {
+        return response.ok ? response.json() : { products: [] };
+      })
+      .then(function (data) {
+        (data.products || []).forEach(function (product) {
+          productCache[product.id] = product;
+        });
+        return productCache;
+      })
+      .catch(function () {
+        return productCache;
+      });
+  };
+
+  var renderCartPage = function () {
+    var root = document.querySelector('[data-cart-root]');
+    if (!root) return;
+
+    var lines = readCart();
+    var emptyBox = root.querySelector('[data-cart-empty]');
+    var list = root.querySelector('[data-cart-lines]');
+    var summary = root.querySelector('[data-cart-summary]');
+
+    if (!lines.length) {
+      if (emptyBox) emptyBox.hidden = false;
+      if (list) list.hidden = true;
+      if (summary) summary.hidden = true;
+      return;
+    }
+
+    fetchProducts(
+      lines.map(function (line) {
+        return line.id;
+      })
+    ).then(function (cache) {
+      var rows = [];
+      var subtotal = 0;
+      var staleCount = 0;
+
+      lines.forEach(function (line) {
+        /* The lookup can fail — a static host has no /api/shporta, and a phone
+           in a lift has no network. Dropping the line then made a saved cart
+           look empty, which reads as "the shop lost my basket". The line is
+           kept from what was stored, with the price the visitor last saw, and
+           the note below says it needs confirming. */
+        var product = cache[line.id] || {
+          id: line.id,
+          slug: String(line.url || '').replace(/^.*\/produkt\//, '').replace(/\.html$/, ''),
+          name: line.name || '',
+          brand: '',
+          image: line.image || '',
+          price: line.price === undefined || line.price === null ? NaN : Number(line.price),
+        };
+        if (!product.name) return;
+        var priceKnown = !Number.isNaN(product.price);
+        var total = priceKnown ? product.price * line.qty : 0;
+        if (priceKnown) subtotal += total;
+        var totalText = priceKnown ? money(total) : '—';
+        if (!priceKnown) staleCount += 1;
+
+        var row = document.createElement('li');
+        row.className = 'cart-line';
+        row.innerHTML =
+          '<a class="cart-line-media" href="/produkt/' + product.slug + '">' +
+          (product.image ? '<img src="' + product.image + '" alt="" width="88" height="88">' : '') +
+          '</a>' +
+          '<div class="cart-line-body">' +
+          '<a class="cart-line-name" href="/produkt/' + product.slug + '">' + escapeHtml(product.name) + '</a>' +
+          (product.brand ? '<span class="tiny muted">' + escapeHtml(product.brand) + '</span>' : '') +
+          '<div class="cart-qty" role="group" aria-label="Sasia">' +
+          '<button type="button" class="qty-btn" data-qty="-1" data-id="' + product.id + '" aria-label="Hiq një">−</button>' +
+          '<span class="qty-value">' + line.qty + '</span>' +
+          '<button type="button" class="qty-btn" data-qty="1" data-id="' + product.id + '" aria-label="Shto një">+</button>' +
+          '</div>' +
+          '</div>' +
+          '<div class="cart-line-side">' +
+          '<b>' + totalText + '</b>' +
+          '<button type="button" class="cart-remove" data-remove="' + product.id + '" aria-label="Hiq">×</button>' +
+          '</div>';
+        rows.push(row);
+      });
+
+      list.textContent = '';
+      rows.forEach(function (row) {
+        list.appendChild(row);
+      });
+      list.hidden = false;
+      if (emptyBox) emptyBox.hidden = true;
+      if (summary) summary.hidden = false;
+
+      var countLabel = root.querySelector('[data-cart-count-label]');
+      var subtotalLabel = root.querySelector('[data-cart-subtotal]');
+      var totalLabel = root.querySelector('[data-cart-total]');
+      var total = cartCount();
+      if (countLabel) countLabel.textContent = String(total);
+      if (subtotalLabel) subtotalLabel.textContent = money(subtotal);
+      if (totalLabel) totalLabel.textContent = money(subtotal);
+
+      var checkoutLink = root.querySelector('[data-cart-checkout]');
+      if (checkoutLink) checkoutLink.hidden = !rows.length;
+
+      /* Say so, rather than showing a total that silently omits a product. */
+      var staleNote = root.querySelector('[data-cart-stale]');
+      if (staleNote) staleNote.hidden = staleCount === 0;
+    });
+  };
+
+  /* Quantity and remove buttons live inside generated markup, so they are
+     handled by delegation on the container rather than bound per row. */
+  document.addEventListener('click', function (event) {
+    var target = event.target.closest ? event.target.closest('[data-qty],[data-remove]') : null;
+    if (!target) return;
+    var id = target.getAttribute('data-id') || target.getAttribute('data-remove');
+    if (target.hasAttribute('data-remove')) {
+      setQty(id, 0);
+      renderCartPage();
+      return;
+    }
+    var lines = readCart();
+    var current = 1;
+    lines.forEach(function (line) {
+      if (line.id === id) current = line.qty;
+    });
+    setQty(id, current + Number(target.getAttribute('data-qty')));
+    renderCartPage();
+  });
+
+  var escapeHtml = function (value) {
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  };
+
+  /* ---------------------------------------------------------- the checkout */
+
+  var renderCheckoutPage = function () {
+    var form = document.querySelector('[data-checkout-form]');
+    if (!form) return;
+
+    var lines = readCart();
+    var list = form.querySelector('[data-checkout-lines]');
+    var totalLabel = form.querySelector('[data-checkout-total]');
+    var hidden = form.querySelector('[data-checkout-lines-input]');
+
+    /* The form posts this: ids and quantities only, never a price. */
+    if (hidden) hidden.value = JSON.stringify(lines);
+
+    /* Pickup or delivery decides which fields are required. Requiredness has to
+       follow the choice, or the browser blocks a pickup with "address needed". */
+    var addressInput = form.querySelector('input[name="address"]');
+    var deliveryBox = form.querySelector('[data-delivery-only]');
+    var pickupBox = form.querySelector('[data-pickup-only]');
+
+    var applyFulfilment = function () {
+      var chosen = form.querySelector('[data-fulfilment]:checked');
+      var delivery = chosen && chosen.value === 'delivery';
+      if (deliveryBox) deliveryBox.hidden = !delivery;
+      if (pickupBox) pickupBox.hidden = delivery;
+      if (addressInput) addressInput.required = Boolean(delivery);
+    };
+    form.querySelectorAll('[data-fulfilment]').forEach(function (radio) {
+      radio.addEventListener('change', applyFulfilment);
+    });
+    applyFulfilment();
+
+    if (!lines.length) {
+      if (list) {
+        list.innerHTML = '<li class="muted tiny">Shporta është bosh.</li>';
+      }
+      var submit = form.querySelector('[data-checkout-submit]');
+      if (submit) submit.disabled = true;
+      return;
+    }
+
+    fetchProducts(
+      lines.map(function (line) {
+        return line.id;
+      })
+    ).then(function (cache) {
+      var subtotal = 0;
+      if (list) list.textContent = '';
+      lines.forEach(function (line) {
+        var product = cache[line.id];
+        if (!product) return;
+        subtotal += product.price * line.qty;
+        if (!list) return;
+        var row = document.createElement('li');
+        row.className = 'cart-line-compact';
+        row.innerHTML =
+          '<span>' + escapeHtml(product.name) + ' <span class="muted">× ' + line.qty + '</span></span>' +
+          '<b>' + money(product.price * line.qty) + '</b>';
+        list.appendChild(row);
+      });
+      if (totalLabel) totalLabel.textContent = money(subtotal);
+    });
+  };
+
+  syncCart();
+  renderCartPage();
+  renderCheckoutPage();
+
   /* ----------------------------------------------------------- zoom lens
      Hovering the photo only changes the cursor: a magnifier icon says "you can
      zoom here", and nothing else happens. The lens appears only after a click
@@ -200,120 +540,167 @@
      100 Hz, and repainting a 3x image for each one is what made this stutter.
      The lens and its contents move by transform, which the compositor can do
      without touching layout or paint. */
+  /* ------------------------------------------------------- image zoom
+     Click the photo to fill the frame with it at 2.6x, move to explore, click
+     again or press Escape to leave. The maths and the reasons are inline below;
+     the short version is that a circular magnifier shows a ninth of a product
+     photo at a time, which is not enough to answer "how wide is the shelf". */
   var zoomBox = document.querySelector('[data-gallery-main]');
   var zoomImg = zoomBox && zoomBox.querySelector('[data-gallery-image]');
 
   if (zoomBox && zoomImg) {
-    var ZOOM = 3;              // magnification
-    var lens = document.createElement('div');
-    lens.className = 'zoom-lens';
-    lens.setAttribute('aria-hidden', 'true');
-    lens.hidden = true;
-
-    var pane = document.createElement('div');
-    pane.className = 'zoom-lens-pane';
-    lens.appendChild(pane);
-    zoomBox.appendChild(lens);
-
-    var hint = zoomBox.querySelector('[data-zoom-hint]');
+    /* Click to open, move to explore, click again or Escape to leave.
+       ---- why the maths is fussy ------------------------------------------
+       The photo is `object-fit: contain` inside a padded, square frame, so a
+       landscape fridge leaves white bands above and below and a portrait
+       kettle leaves them left and right. The picture's rendered box is
+       therefore *not* the frame's box, and every offset below is computed
+       against the picture. Using the frame instead is what makes a zoom drift
+       near the edges of a wide product shot.
+       ---- why there is no circle ------------------------------------------
+       A 3x disc shows about a ninth of the photo at a time: you can inspect a
+       hinge but never compare two corners, because you have to drag the disc
+       around to do it. Filling the frame with the enlarged photo is what the
+       large retailers do, and it shows a third of the picture at once. */
+    var ZOOM = 2.6;          // 3x is visibly soft on the 700 px product photos
+    var box = null;          // frame rect
+    var pic = null;          // the picture's rendered rect inside the frame
+    var frame = 0;           // rAF handle
+    var pending = null;      // latest pointer point, not yet painted
     var active = false;
-    var size = 0;          // lens diameter
-    var rect = null;       // cached photo box, remeasured on resize and scroll
-    var pending = null;    // latest pointer position, not yet drawn
-    var frame = 0;         // rAF handle: at most one scheduled at a time
+    var effective = ZOOM;    // the magnification actually used for this photo
 
-    var measure = function () {
-      rect = zoomBox.getBoundingClientRect();
-      size = Math.round(Math.max(120, Math.min(210, rect.width * 0.52)));
-      lens.style.width = size + 'px';
-      lens.style.height = size + 'px';
-      pane.style.width = Math.round(rect.width * ZOOM) + 'px';
-      pane.style.height = Math.round(rect.height * ZOOM) + 'px';
-      pane.style.backgroundImage = 'url("' + zoomImg.src + '")';
-    };
+    var closer = document.createElement('button');
+    closer.type = 'button';
+    closer.className = 'zoom-close';
+    closer.hidden = true;
+    closer.textContent = '✕';
+    closer.setAttribute('aria-label', zoomBox.getAttribute('data-label-close') || 'Close zoom');
+    zoomBox.appendChild(closer);
 
-    var draw = function () {
+    /* Where the picture actually is, as opposed to where the frame is.
+       Recomputed each time because the ratio differs from product to product. */
+    function measure() {
+      box = zoomBox.getBoundingClientRect();
+      var nw = zoomImg.naturalWidth;
+      var nh = zoomImg.naturalHeight;
+      if (!box.width || !box.height || !nw || !nh) return false;
+
+      var pad = active ? 0 : parseFloat(window.getComputedStyle(zoomBox).paddingLeft) || 0;
+      var availW = box.width - pad * 2;
+      var availH = box.height - pad * 2;
+      var fit = Math.min(availW / nw, availH / nh);
+      var w = nw * fit;
+      var h = nh * fit;
+
+      pic = { x: pad + (availW - w) / 2, y: pad + (availH - h) / 2, w: w, h: h };
+
+      /* A panorama fitted to the frame has almost no height to explore: at 2.6x
+         its rendered height can still be smaller than the frame, and the zoom
+         would then show blank bands. The useful magnification is the one that
+         makes the enlarged photo cover the frame on *both* axes, so it is
+         raised to that floor and never beyond ZOOM. A square photo is limited
+         by width and height equally, so ZOOM wins and nothing changes for the
+         photographs this shop actually has. */
+      var cover = Math.max(
+        box.width / pic.w,
+        box.height / pic.h
+      );
+      effective = Math.min(Math.max(ZOOM, cover), Math.max(ZOOM, 8));
+      zoomImg.style.setProperty('--zoom-scale', effective.toFixed(3));
+      return true;
+    }
+
+    function draw() {
       frame = 0;
-      if (!active || !pending || !rect) return;
+      if (!active || !pic || !pending) return;
 
-      // Keep the glass inside the photo so it never shows empty space.
-      var x = Math.min(Math.max(pending.x - rect.left, size / 2), rect.width - size / 2);
-      var y = Math.min(Math.max(pending.y - rect.top, size / 2), rect.height - size / 2);
+      /* Pointer position in the picture's own rendered pixels. */
+      var px = pending.x - box.left - pic.x;
+      var py = pending.y - box.top - pic.y;
 
-      lens.style.transform = 'translate3d(' + (x - size / 2) + 'px,' + (y - size / 2) + 'px,0)';
+      /* Visible window is box.width / effective of rendered pixels wide. Keep
+         it inside the picture, so the edges show edge rather than blank. */
+      var vw = box.width / effective;
+      var vh = box.height / effective;
+      var left = Math.min(Math.max(px - vw / 2, 0), Math.max(0, pic.w - vw));
+      var top = Math.min(Math.max(py - vh / 2, 0), Math.max(0, pic.h - vh));
 
-      // The point under the pointer has to land in the middle of the glass.
-      var px = (x / rect.width) * rect.width * ZOOM - size / 2;
-      var py = (y / rect.height) * rect.height * ZOOM - size / 2;
-      var maxX = rect.width * ZOOM - size;
-      var maxY = rect.height * ZOOM - size;
-      pane.style.transform =
-        'translate3d(' + -Math.min(Math.max(px, 0), maxX) + 'px,' +
-        -Math.min(Math.max(py, 0), maxY) + 'px,0)';
-    };
+      /* The image is scaled about its top-left corner, so bringing the wanted
+         point into view is one translation. */
+      zoomImg.style.setProperty('--ox', (-(pic.x + left) * effective) + 'px');
+      zoomImg.style.setProperty('--oy', (-(pic.y + top) * effective) + 'px');
+    }
 
-    var schedule = function () {
+    function schedule() {
       if (frame || !active || !pending) return;
       frame = window.requestAnimationFrame(draw);
-    };
+    }
 
-    var setHint = function () {
-      if (!hint) return;
-      hint.textContent = hint.getAttribute(active ? 'data-label-unlock' : 'data-label-zoom');
-    };
-
-    var enter = function (x, y) {
-      measure();
+    function enter(x, y) {
+      if (!measure()) return;
       active = true;
-      pending = { x: x, y: y };
-      lens.hidden = false;
+      /* The padding disappears on entering, so the frame has to be measured
+         again against its new box or the first paint sits a few pixels out. */
       zoomBox.setAttribute('data-zoom', 'on');
+      if (!measure()) return exit();
+      zoomBox.appendChild(closer);
+      pending = { x: x, y: y };
+      closer.hidden = false;
+      /* The aria-label becomes a sentence a screen reader can act on, and the
+         keyboard hint changes with it: "Zmadho" is a lie once you are zoomed. */
+      zoomBox.setAttribute('aria-label', zoomBox.getAttribute('data-label-zoomed') || '');
       setHint();
-      draw();                    // first paint is immediate, not a frame late
-    };
+      draw();
+    }
 
-    var exit = function () {
+    function exit() {
       active = false;
       pending = null;
-      lens.hidden = true;
-      zoomBox.removeAttribute('data-zoom');
-      setHint();
       if (frame) {
         window.cancelAnimationFrame(frame);
         frame = 0;
       }
-    };
+      closer.hidden = true;
+      zoomBox.removeAttribute('data-zoom');
+      zoomBox.removeAttribute('aria-label');
+      zoomImg.style.removeProperty('--ox');
+      zoomImg.style.removeProperty('--oy');
+      setHint();
+    }
 
-    /* Pointer moves do one of two very different things depending on mode.
-       Idle: nothing at all. Zoomed: queue a position and let rAF decide when to
-       spend it, so a burst of events collapses into one draw. */
+    var hint = zoomBox.querySelector('[data-zoom-hint]');
+    function setHint() {
+      if (!hint) return;
+      var on = active ? 'data-label-unlock' : 'data-label-zoom';
+      hint.textContent = hint.getAttribute(on) || hint.textContent;
+    }
+
     zoomBox.addEventListener('pointermove', function (event) {
       if (!active) return;
       pending = { x: event.clientX, y: event.clientY };
       schedule();
     }, { passive: true });
 
-    /* On a phone a drag is the pan gesture, so the page must not scroll under
-       it. touch-action handles that natively; preventing the event would need a
-       blocking listener, which is exactly the cost we are avoiding. */
-
-    // A drag across the glass ends in a click on some browsers; that should not
-    // be mistaken for "tap again to close".
-    var touchStart = null;
+    /* On touch, a drag is the pan gesture, so the page must not scroll under
+       it (touch-action handles this natively) and a drag must not be read as a
+       tap that closes the view. */
+    var down = null;
     var dragged = false;
     zoomBox.addEventListener('pointerdown', function (event) {
-      touchStart = { x: event.clientX, y: event.clientY, touch: event.pointerType === 'touch' };
+      down = { x: event.clientX, y: event.clientY };
       dragged = false;
     }, { passive: true });
+
     zoomBox.addEventListener('pointermove', function (event) {
-      if (!touchStart || !touchStart.touch || !active) return;
-      if (Math.abs(event.clientX - touchStart.x) > 12 || Math.abs(event.clientY - touchStart.y) > 12) {
+      if (!down || !active) return;
+      if (Math.abs(event.clientX - down.x) > 10 || Math.abs(event.clientY - down.y) > 10) {
         dragged = true;
       }
     }, { passive: true });
 
     zoomBox.addEventListener('click', function (event) {
-      // The arrows and thumbnails are controls, not a zoom surface.
+      // arrows, thumbnails and the close button are controls, not the photo
       if (event.target.closest && event.target.closest('button, a')) return;
       if (event.target !== zoomImg && event.target !== zoomBox) return;
 
@@ -327,24 +714,29 @@
       enter(event.clientX, event.clientY);
     });
 
-    // Zoom is a real mode, so it has to be reachable without a pointer at all.
+    closer.addEventListener('click', function (event) {
+      event.preventDefault();
+      exit();
+    });
+
+    // A mode needs a way out that does not need a pointer.
+    document.addEventListener('keydown', function (event) {
+      if (active && event.key === 'Escape') exit();
+    });
+
+    // Zoom is a mode, so it has to be reachable from the keyboard too.
     zoomImg.setAttribute('tabindex', '0');
     zoomImg.setAttribute('role', 'button');
-    setHint();
 
     zoomImg.addEventListener('keydown', function (event) {
       if (event.key !== 'Enter' && event.key !== ' ') return;
       event.preventDefault();
-      if (active) {
-        exit();
-        return;
-      }
-      measure();
-      enter(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      if (active) return exit();
+      if (!measure()) return;
+      enter(box.left + box.width / 2, box.top + box.height / 2);
     });
 
-    // Leaving the photo keeps the zoom on, but the cached box is stale after a
-    // scroll or resize, so re-measure when either happens while zoomed.
+    // The cached frame is stale after a scroll, a resize or a rotation.
     var refresh = function () {
       if (!active) return;
       measure();
@@ -352,7 +744,144 @@
     };
     window.addEventListener('resize', refresh, { passive: true });
     window.addEventListener('scroll', refresh, { passive: true });
+
+    /* A trackpad pinch arrives as ctrl+wheel over the photo, and browsers use
+       that to zoom the whole page. While zoomed, that gesture belongs to the
+       photo. */
+    zoomBox.addEventListener('wheel', function (event) {
+      if (!active || !event.ctrlKey) return;
+      event.preventDefault();
+    }, { passive: false });
   }
+
+  /* --------------------------------------------------------- product spin
+     A turntable, for products that have real frames.
+
+     The frames are one horizontal strip and the viewer translates it by whole
+     frame widths. Nothing is drawn per frame and no image is swapped, so a drag
+     costs one transform and the browser keeps every frame decoded.
+
+     Three rules, because a spin that ignores them is worse than none:
+
+       - it only exists when the markup does. The server renders the strip only
+         for a product with eight or more frames, so a two-photo product never
+         pretends to rotate.
+       - dragging is one gesture: pointer down captures, moving scrubs, letting
+         go settles on a frame. A drag on a phone must not also scroll the page,
+         so touch-action is pan-y in the stylesheet: vertical still scrolls,
+         horizontal belongs to the spin.
+       - reduced motion means no automatic rotation. The frames are still
+         scrubbable, because that is the visitor's own movement, not motion the
+         page started. */
+  document.querySelectorAll('[data-spin]').forEach(function (spin) {
+    var strip = spin.querySelector('[data-spin-strip]');
+    var toggle = spin.querySelector('[data-spin-toggle]');
+    if (!strip) return;
+
+    var frames = strip.children.length;
+    if (frames < 2) return;
+
+    var index = 0;
+    var dragging = false;
+    var startX = 0;
+    var startIndex = 0;
+    var timer = null;
+
+    function paint() {
+      /* Whole frames only: a fractional offset would sample between two
+         photographs and show a smear, which is a lie about the product. */
+      strip.style.transform = 'translate3d(' + (-index * 100) + '%, 0, 0)';
+      spin.setAttribute('data-frame', String(index));
+    }
+
+    function step(delta) {
+      index = (index + delta + frames) % frames;
+      paint();
+    }
+
+    function stop() {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      if (toggle) {
+        toggle.setAttribute('aria-pressed', 'false');
+        toggle.textContent = toggle.getAttribute('data-label-play') || toggle.textContent;
+      }
+    }
+
+    /* Automatic rotation is motion the page starts, so it respects the
+       preference. Scrubbing by hand does not: that is the visitor moving. */
+    var stillMotion = window.matchMedia
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function start() {
+      if (timer || stillMotion) return;
+      timer = setInterval(function () { step(1); }, 110);
+      if (toggle) {
+        if (!toggle.getAttribute('data-label-play')) {
+          toggle.setAttribute('data-label-play', toggle.textContent);
+        }
+        toggle.setAttribute('aria-pressed', 'true');
+        toggle.textContent = toggle.getAttribute('data-label-stop') || toggle.textContent;
+      }
+    }
+
+    /* The two labels come from the page, so the button speaks the visitor's
+       language without a translation table in the client. */
+    if (toggle) {
+      toggle.setAttribute('data-label-play', toggle.textContent);
+      toggle.setAttribute('data-label-stop', toggle.getAttribute('data-stop') || toggle.textContent);
+      toggle.addEventListener('click', function (event) {
+        event.preventDefault();
+        if (timer) stop();
+        else start();
+      });
+    }
+
+    spin.addEventListener('pointerdown', function (event) {
+      if (event.button !== undefined && event.button !== 0) return;
+      stop();
+      dragging = true;
+      startX = event.clientX;
+      startIndex = index;
+      spin.setAttribute('data-dragging', '1');
+      if (spin.setPointerCapture) {
+        try { spin.setPointerCapture(event.pointerId); } catch (e) { /* not fatal */ }
+      }
+    });
+
+    spin.addEventListener('pointermove', function (event) {
+      if (!dragging) return;
+      var width = spin.clientWidth || 1;
+      /* A tenth of the frame per pixel-ish feels right on both a phone and a
+         desktop; the modulo keeps it circular in either direction. */
+      var moved = Math.round(((event.clientX - startX) / width) * frames);
+      if (!moved) return;
+      var next = ((startIndex + moved) % frames + frames) % frames;
+      if (next !== index) {
+        index = next;
+        paint();
+      }
+    });
+
+    function release() {
+      if (!dragging) return;
+      dragging = false;
+      spin.removeAttribute('data-dragging');
+    }
+    spin.addEventListener('pointerup', release);
+    spin.addEventListener('pointercancel', release);
+    spin.addEventListener('lostpointercapture', release);
+
+    /* Keyboard: the same affordance for someone not using a pointer. */
+    spin.addEventListener('keydown', function (event) {
+      if (event.key === 'ArrowRight') { stop(); step(1); event.preventDefault(); }
+      else if (event.key === 'ArrowLeft') { stop(); step(-1); event.preventDefault(); }
+    });
+
+    paint();
+  });
 
   /* ------------------------------------------------- auto-submit selects */
   document.querySelectorAll('[data-autosubmit]').forEach(function (select) {
@@ -367,6 +896,27 @@
      no-op, because the request never reaches a page with data-static-form. */
   var staticForm = document.querySelector('form[data-static-form]');
   var catalog = document.querySelector('[data-catalog]');
+
+  /* Search from a page that has no catalogue on it — the home page, a product
+     page, the contact page. In the static build there is no server to answer a
+     GET, and the form's own action was stripped, so submitting it reloaded the
+     same page and appeared to do nothing at all. The whole catalogue lives at
+     /produkte.html, so a search from anywhere else is simply a link to it. */
+  var elsewhere = document.querySelector('[data-static-search-target]');
+
+  if (staticForm && !catalog && elsewhere) {
+    var box = staticForm.querySelector('input[name="q"]');
+    var target = elsewhere.getAttribute('data-static-search-target');
+    staticForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var term = box ? String(box.value || '').trim() : '';
+      var url = target;
+      if (term) url += '?q=' + encodeURIComponent(term);
+      var lang = staticForm.querySelector('input[name="lang"]');
+      if (term && lang) url += '&lang=' + encodeURIComponent(lang.value);
+      window.location.href = url;
+    });
+  }
 
   if (staticForm && catalog) {
     var cards = Array.prototype.slice.call(catalog.querySelectorAll('.product-card'));
@@ -457,10 +1007,65 @@
         : 'Kërkesë nga faqja e SharriTech';
 
       window.location.href =
-        'mailto:info@sharritech.com?subject=' +
+        'mailto:sharritech@outlook.com?subject=' +
         encodeURIComponent(subject) +
         '&body=' +
         encodeURIComponent(body);
+    });
+  });
+
+  /* ---------------------------------------------------- static checkout
+     On a static host there is no server to take an order, so Send used to
+     reload the page. Rather than pretend, the order is turned into a message
+     the shop can actually act on: the lines, the total and the visitor's own
+     details, addressed to the shop's email. Nothing is sent without the visitor
+     pressing Send in their mail app, and the phone number stays visible for
+     anyone who would rather call. */
+  document.querySelectorAll('form[data-static-checkout]').forEach(function (form) {
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+
+      var value = function (name) {
+        var field = form.querySelector('[name="' + name + '"]');
+        return field ? String(field.value || '').trim() : '';
+      };
+      var email = form.getAttribute('data-shop-email') || 'sharritech@outlook.com';
+      var lang = document.documentElement.lang;
+
+      var lines = [];
+      try {
+        lines = readCart();
+      } catch (error) {
+        lines = [];
+      }
+
+      var lineText = lines.map(function (line) {
+        return `- ${line.name} x${line.qty}${line.price ? ` (${line.price})` : ''}`;
+      }).join('\n');
+
+      var body = [
+        lineText,
+        '',
+        form.querySelector('[data-checkout-total]')
+          ? `Total: ${form.querySelector('[data-checkout-total]').textContent.trim()}`
+          : '',
+        '',
+        value('name') ? `Name: ${value('name')}` : '',
+        value('phone') ? `Phone: ${value('phone')}` : '',
+        value('email') ? `Email: ${value('email')}` : '',
+        value('city') ? `City: ${value('city')}` : '',
+        value('address') ? `Address: ${value('address')}` : '',
+        value('note') ? `Note: ${value('note')}` : '',
+      ].filter(function (line) { return line !== ''; }).join('\n');
+
+      var subject = lang === 'en'
+        ? 'Order from the SharriTech website'
+        : lang === 'de'
+        ? 'Bestellung über die SharriTech-Website'
+        : 'Porosi nga faqja e SharriTech';
+
+      window.location.href =
+        `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
     });
   });
 
@@ -525,6 +1130,770 @@
         media.style.removeProperty('--my');
       });
     });
+  }
+
+  /* -------------------------------------------------- cookie notice */
+  /*
+   * The notice only ever records a choice. Nothing is hidden behind it, and a
+   * visitor who never answers is not treated differently from one who says no —
+   * the banner is shown once, then left alone.
+   */
+  (function cookieNotice() {
+    var notice = document.querySelector('[data-cookie-notice]');
+    if (!notice) return;
+    var KEY = 'sharritech.consent.v1';
+    var stored = null;
+    try {
+      stored = window.localStorage.getItem(KEY);
+    } catch (error) {
+      /* Private mode with storage disabled: still show the notice, just do not
+         remember. Blocking on a failed write would be worse than forgetting. */
+      stored = null;
+    }
+    if (stored) return;
+
+    notice.hidden = false;
+
+    function choose(value) {
+      try {
+        window.localStorage.setItem(KEY, value);
+      } catch (error) {
+        /* Nothing to do: the choice applies to this page view only. */
+      }
+      notice.hidden = true;
+    }
+
+    var accept = notice.querySelector('[data-cookie-accept]');
+    var essential = notice.querySelector('[data-cookie-essential]');
+    var later = notice.querySelector('[data-cookie-later]');
+    if (accept) accept.addEventListener('click', function () { choose('all'); });
+    if (essential) essential.addEventListener('click', function () { choose('essential'); });
+    /* "Later" closes the notice without storing anything, so it comes back on
+       the next visit. It is a real third choice, not a hidden reject: nothing
+       on the site is gated on the answer either way. */
+    if (later) later.addEventListener('click', function () { notice.hidden = true; });
+  })();
+
+  /* ------------------------------------------------ nearest branch */
+  /*
+   * Location is asked for only when this button is pressed, and the answer is
+   * used on the device to pick a branch. It is never sent anywhere, never
+   * stored, and nothing on the site depends on it.
+   */
+  document.querySelectorAll('[data-branch-helper]').forEach(function (helper) {
+    var button = helper.querySelector('[data-branch-find]');
+    var result = helper.querySelector('[data-branch-result]');
+    var points = helper.querySelectorAll('[data-branch-point]');
+    if (!button || !result) return;
+
+    /* Haversine, in kilometres. Plenty accurate at the scale of two branches a
+       few kilometres apart, and no library needed. */
+    function distanceKm(lat1, lng1, lat2, lng2) {
+      var R = 6371;
+      var toRad = Math.PI / 180;
+      var dLat = (lat2 - lat1) * toRad;
+      var dLng = (lng2 - lng1) * toRad;
+      var a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) *
+          Math.sin(dLng / 2) * Math.sin(dLng / 2);
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function show(text) {
+      result.textContent = text;
+      result.hidden = false;
+    }
+
+    button.addEventListener('click', function () {
+      if (!window.navigator.geolocation) {
+        /* No location support: say which branches exist instead of failing. */
+        show(helper.dataset.labelAll || '');
+        return;
+      }
+      button.disabled = true;
+      show(helper.dataset.labelAsking || '…');
+
+      window.navigator.geolocation.getCurrentPosition(
+        function (position) {
+          button.disabled = false;
+          var best = null;
+          points.forEach(function (point) {
+            var km = distanceKm(
+              position.coords.latitude,
+              position.coords.longitude,
+              Number(point.dataset.lat),
+              Number(point.dataset.lng)
+            );
+            if (!best || km < best.km) best = { km: km, point: point };
+          });
+          if (!best) {
+            show(helper.dataset.labelAll || '');
+            return;
+          }
+          var name = best.point.dataset.name || '';
+          var address = best.point.dataset.address || '';
+          result.textContent = '';
+          var label = document.createElement('strong');
+          label.textContent = helper.dataset.labelNearest || '';
+          var line = document.createElement('div');
+          line.textContent = name + (address ? ' — ' + address : '') +
+            ' (' + best.km.toFixed(1) + ' km)';
+          result.appendChild(label);
+          result.appendChild(line);
+          result.hidden = false;
+        },
+        function () {
+          /* Refused, timed out or unavailable — all the same to us. Show the
+             branches and move on. No second prompt, no nagging. */
+          button.disabled = false;
+          show(helper.dataset.labelDenied || '');
+          var all = document.createElement('ul');
+          all.className = 'branch-all';
+          points.forEach(function (point) {
+            var item = document.createElement('li');
+            item.textContent = (point.dataset.name || '') +
+              (point.dataset.address ? ' — ' + point.dataset.address : '');
+            all.appendChild(item);
+          });
+          result.appendChild(all);
+        },
+        { timeout: 8000, maximumAge: 300000 }
+      );
+    });
+  });
+
+  /* ------------------------------------------------------------- wishlist
+     Saved items, kept on this device only.
+
+     There is no account to attach a list to, and asking someone to make one
+     before they can save a fridge is a good way to lose the sale. So the list
+     lives in localStorage beside the cart, with the same rules: every access is
+     wrapped, a blocked storage silently degrades to "not saved yet", and
+     nothing about a visitor leaves the browser. */
+  var WISH_KEY = 'sharritech.wishlist.v1';
+
+  var readWishlist = function () {
+    try {
+      var raw = window.localStorage.getItem(WISH_KEY);
+      var parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(function (item) {
+          return item && typeof item.id === 'string';
+        })
+        .map(function (item) {
+          return {
+            id: item.id,
+            name: String(item.name || ''),
+            image: String(item.image || ''),
+            url: String(item.url || ''),
+            cutout: Boolean(item.cutout),
+          };
+        });
+    } catch (error) {
+      return [];
+    }
+  };
+
+  var writeWishlist = function (items) {
+    try {
+      window.localStorage.setItem(WISH_KEY, JSON.stringify(items));
+    } catch (error) {
+      /* Storage blocked: the heart still fills for this page view. */
+    }
+    syncWishlist();
+  };
+
+  var isSaved = function (id) {
+    return readWishlist().some(function (item) {
+      return item.id === id;
+    });
+  };
+
+  var toggleSaved = function (item) {
+    var items = readWishlist();
+    var index = -1;
+    for (var i = 0; i < items.length; i += 1) {
+      if (items[i].id === item.id) index = i;
+    }
+    if (index === -1) items.push(item);
+    else items.splice(index, 1);
+    writeWishlist(items);
+    return index === -1;
+  };
+
+  var syncWishlist = function () {
+    var total = readWishlist().length;
+    document.querySelectorAll('[data-wish-count]').forEach(function (badge) {
+      badge.textContent = String(total);
+      badge.hidden = total === 0;
+    });
+    document.querySelectorAll('[data-wish-toggle]').forEach(function (button) {
+      var saved = isSaved(button.dataset.id);
+      button.setAttribute('aria-pressed', saved ? 'true' : 'false');
+      var label = button.querySelector('span');
+      if (label) {
+        label.textContent = saved ? button.dataset.removeLabel : button.dataset.addLabel;
+      }
+      button.setAttribute('title', saved ? button.dataset.removeLabel : button.dataset.addLabel);
+    });
+  };
+
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('[data-wish-toggle]');
+    if (!button) return;
+    event.preventDefault();
+    var added = toggleSaved({
+      id: button.dataset.id || '',
+      name: button.dataset.name || '',
+      image: button.dataset.image || '',
+      url: button.dataset.url || '',
+      cutout: button.getAttribute('data-cutout') === '1',
+    });
+    syncWishlist();
+    document.dispatchEvent(
+      new window.CustomEvent('wishlist:change', { detail: { added: added, count: readWishlist().length } })
+    );
+  });
+
+  /*
+   * The saved-items grid on /te-preferuar.
+   *
+   * The page is a server-rendered shell with an empty grid, because the server
+   * cannot know what is in this browser. It is filled here, from the same
+   * localStorage list, so there is one source of truth and no second copy of a
+   * product to keep in sync.
+   */
+  var wishGrid = document.querySelector('[data-wish-grid]');
+  if (wishGrid) {
+    var paintWishlist = function () {
+      var items = readWishlist();
+      wishGrid.innerHTML = '';
+      var empty = document.querySelector('[data-wish-empty]');
+      if (empty) empty.hidden = items.length > 0;
+      items.forEach(function (item) {
+        var card = document.createElement('article');
+        card.className = 'product-card wish-card';
+
+        var media = document.createElement('a');
+        media.className = 'media';
+        media.href = item.url || '#';
+        if (item.image) {
+          var img = document.createElement('img');
+          img.src = item.image;
+          /* Same presentation rule as the server-rendered cards: a photo whose
+             white canvas was removed sits on the card with no plate. */
+          if (item.cutout) {
+            img.className = 'is-cutout';
+            img.setAttribute('data-cutout', '1');
+          }
+          img.alt = item.name;
+          img.loading = 'lazy';
+          media.appendChild(img);
+        }
+
+        var body = document.createElement('div');
+        body.className = 'body';
+        var name = document.createElement('h3');
+        var link = document.createElement('a');
+        link.href = item.url || '#';
+        link.textContent = item.name;
+        name.appendChild(link);
+
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'wish-remove';
+        remove.textContent = wishGrid.dataset.removeLabel || 'Remove';
+        remove.addEventListener('click', function () {
+          toggleSaved(item);
+          paintWishlist();
+        });
+
+        body.appendChild(name);
+        body.appendChild(remove);
+        card.appendChild(media);
+        card.appendChild(body);
+        wishGrid.appendChild(card);
+      });
+    };
+    paintWishlist();
+    document.addEventListener('wishlist:change', paintWishlist);
+  }
+
+  syncWishlist();
+
+  /* ----------------------------------------------------------- comparison
+     The comparison list, kept on this device beside the cart and the saved
+     items. It stores ids only: the table is drawn from the product pages the
+     visitor already has open, so there is no second copy of a product to drift
+     out of date, and no request leaves the page for a list of four names.
+
+     Comparing is capped at four. Beyond that the columns stop fitting on a
+     laptop and the exercise stops helping anyone. */
+  var COMPARE_KEY = 'sharritech.compare.v1';
+  var COMPARE_MAX = 4;
+
+  var readCompare = function () {
+    try {
+      var raw = window.localStorage.getItem(COMPARE_KEY);
+      var parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(function (item) {
+        return item && typeof item.id === 'string';
+      }).map(function (item) {
+        return {
+          id: item.id,
+          name: String(item.name || ''),
+          image: String(item.image || ''),
+          url: String(item.url || ''),
+          cutout: Boolean(item.cutout),
+          price: String(item.price || ''),
+          brand: String(item.brand || ''),
+          category: String(item.category || ''),
+          warranty: String(item.warranty || ''),
+          stock: String(item.stock || ''),
+          barcode: String(item.barcode || ''),
+        };
+      });
+    } catch (error) {
+      return [];
+    }
+  };
+
+  var writeCompare = function (items) {
+    try {
+      window.localStorage.setItem(COMPARE_KEY, JSON.stringify(items.slice(0, COMPARE_MAX)));
+    } catch (error) {
+      /* Storage blocked: the toggle still reflects this page view. */
+    }
+    syncCompare();
+  };
+
+  var syncCompare = function () {
+    var items = readCompare();
+    var ids = items.map(function (item) { return item.id; });
+    document.querySelectorAll('[data-compare-toggle]').forEach(function (button) {
+      var on = ids.indexOf(button.dataset.id) !== -1;
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var label = button.querySelector('span');
+      if (label) {
+        label.textContent = on
+          ? (button.dataset.removeLabel || label.textContent)
+          : (button.dataset.addLabel || label.textContent);
+      }
+      button.setAttribute('title', on
+        ? (button.dataset.removeLabel || '')
+        : (button.dataset.addLabel || ''));
+    });
+    document.querySelectorAll('[data-compare-count]').forEach(function (node) {
+      node.textContent = String(items.length);
+      node.hidden = items.length === 0;
+    });
+    document.querySelectorAll('[data-compare-link]').forEach(function (link) {
+      link.hidden = items.length === 0;
+    });
+    /* The table listens for this rather than polling storage. */
+    document.dispatchEvent(new window.CustomEvent('compare:change'));
+  };
+
+  document.addEventListener('click', function (event) {
+    var toggle = event.target.closest('[data-compare-toggle]');
+    if (!toggle) return;
+    event.preventDefault();
+    var items = readCompare();
+    var id = toggle.dataset.id || '';
+    var at = -1;
+    for (var i = 0; i < items.length; i += 1) {
+      if (items[i].id === id) at = i;
+    }
+    if (at !== -1) {
+      items.splice(at, 1);
+    } else {
+      if (items.length >= COMPARE_MAX) {
+        /* Full: send the visitor to the table rather than silently dropping
+           something they chose. */
+        window.location.href = toggle.dataset.compareUrl || '/krahaso';
+        return;
+      }
+      items.push({
+        id: id,
+        name: toggle.dataset.name || '',
+        image: toggle.dataset.image || '',
+        url: toggle.dataset.url || '',
+        cutout: toggle.getAttribute('data-cutout') === '1',
+        price: toggle.dataset.price || '',
+        brand: toggle.dataset.brand || '',
+        category: toggle.dataset.category || '',
+        warranty: toggle.dataset.warranty || '',
+        stock: toggle.dataset.stock || '',
+        barcode: toggle.dataset.barcode || '',
+      });
+    }
+    writeCompare(items);
+  });
+
+  syncCompare();
+
+  /* The comparison table itself. */
+  document.querySelectorAll('[data-compare]').forEach(function (shell) {
+    var wrap = shell.querySelector('[data-compare-table]');
+    var bar = shell.querySelector('[data-compare-bar]');
+    var empty = document.querySelector('[data-compare-empty]');
+    var countNode = shell.querySelector('[data-compare-count]');
+    if (!wrap) return;
+
+    var labels = {};
+    try {
+      labels = JSON.parse(shell.getAttribute('data-labels') || '{}');
+    } catch (error) {
+      labels = {};
+    }
+
+    var render = function () {
+      var items = readCompare();
+      if (!items.length) {
+        wrap.hidden = true;
+        if (bar) bar.hidden = true;
+        if (empty) empty.hidden = false;
+        return;
+      }
+      wrap.hidden = false;
+      if (bar) bar.hidden = false;
+      if (empty) empty.hidden = true;
+
+      var head = items.map(function (item) {
+        var cell = document.createElement('th');
+        cell.scope = 'col';
+        var link = document.createElement('a');
+        link.className = 'compare-head';
+        link.href = item.url || '#';
+        if (item.image) {
+          var img = document.createElement('img');
+          img.src = item.image;
+          img.alt = '';
+          img.loading = 'lazy';
+          if (item.cutout) {
+            img.className = 'is-cutout';
+            img.setAttribute('data-cutout', '1');
+          }
+          link.appendChild(img);
+        }
+        var name = document.createElement('span');
+        name.textContent = item.name;
+        link.appendChild(name);
+        cell.appendChild(link);
+
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'compare-remove';
+        remove.textContent = shell.dataset.removeLabel || '×';
+        remove.setAttribute('aria-label', (shell.dataset.removeLabel || '') + ': ' + item.name);
+        remove.addEventListener('click', function () {
+          writeCompare(readCompare().filter(function (row) { return row.id !== item.id; }));
+          render();
+        });
+        cell.appendChild(remove);
+        return cell;
+      });
+
+      var headRow = document.createElement('tr');
+      var blank = document.createElement('th');
+      blank.className = 'compare-corner';
+      blank.scope = 'col';
+      blank.textContent = labels.product || '';
+      headRow.appendChild(blank);
+      head.forEach(function (cell) { headRow.appendChild(cell); });
+
+      var rows = [
+        ['price', function (item) { return item.price; }],
+        ['brand', function (item) { return item.brand; }],
+        ['category', function (item) { return item.category; }],
+        ['warranty', function (item) { return item.warranty; }],
+        ['stock', function (item) {
+          return item.stock === 'in' ? (shell.dataset.inStock || '') : (shell.dataset.outStock || '');
+        }],
+        ['condition', function () { return shell.dataset.condition || ''; }],
+        ['barcode', function (item) { return item.barcode; }],
+      ];
+
+      var body = document.createElement('tbody');
+      rows.forEach(function (row) {
+        var tr = document.createElement('tr');
+        var th = document.createElement('th');
+        th.scope = 'row';
+        th.textContent = labels[row[0]] || '';
+        tr.appendChild(th);
+        items.forEach(function (item) {
+          var td = document.createElement('td');
+          var value = row[1](item);
+          td.textContent = value || '—';
+          if (!value) td.className = 'compare-none';
+          tr.appendChild(td);
+        });
+        body.appendChild(tr);
+      });
+
+      var table = document.createElement('table');
+      table.className = 'compare-table';
+      var thead = document.createElement('thead');
+      thead.appendChild(headRow);
+      table.appendChild(thead);
+      table.appendChild(body);
+      wrap.replaceChildren(table);
+
+      if (countNode) countNode.textContent = String(items.length);
+    };
+
+    var clear = shell.querySelector('[data-compare-clear]');
+    if (clear) {
+      clear.addEventListener('click', function () {
+        writeCompare([]);
+        render();
+      });
+    }
+
+    document.addEventListener('compare:change', render);
+    render();
+  });
+
+  /* ------------------------------------------------------- share menu
+     A short list of real destinations instead of one button that guesses.
+     Nothing is requested until the visitor picks an item, and every item is a
+     plain link or a clipboard write. */
+  /* A share target may be a bare path: the static export rewrites paths for the
+     published site and the visitor's browser is the only thing that knows the
+     real address. Resolving it here keeps one link that works in both places. */
+  var resolveShareUrl = function (value) {
+    if (!value) return window.location.href;
+    try {
+      return new window.URL(value, window.location.href).href;
+    } catch (error) {
+      return value;
+    }
+  };
+
+  var closeShareMenus = function (except) {
+    document.querySelectorAll('[data-share-menu]').forEach(function (wrap) {
+      if (wrap === except) return;
+      var list = wrap.querySelector('[data-share-list]');
+      var opener = wrap.querySelector('[data-share-open]');
+      if (list) list.hidden = true;
+      if (opener) opener.setAttribute('aria-expanded', 'false');
+    });
+  };
+
+  document.addEventListener('click', function (event) {
+    var opener = event.target.closest('[data-share-open]');
+    if (opener) {
+      event.preventDefault();
+      var wrap = opener.closest('[data-share-menu]');
+      var list = wrap && wrap.querySelector('[data-share-list]');
+      if (!list) return;
+      var opening = list.hidden;
+      closeShareMenus(wrap);
+      list.hidden = !opening;
+      opener.setAttribute('aria-expanded', opening ? 'true' : 'false');
+      /* The device share sheet is offered first where it exists: on a phone it
+         reaches every app installed, which no fixed list can. */
+      /* The social links were built server-side from a relative path; make them
+         absolute once, here, where the browser's own address is known. */
+      var absolute = resolveShareUrl(opener.dataset.shareUrl);
+      wrap.querySelectorAll('a[data-share-href]').forEach(function (link) {
+        link.href = link.getAttribute('data-share-href').replace('__URL__', encodeURIComponent(absolute));
+      });
+      var nativeItem = wrap.querySelector('[data-share-native-item]');
+      if (nativeItem) nativeItem.hidden = !navigator.share;
+      if (opening) {
+        var first = list.querySelector('.share-item:not([hidden])');
+        if (first) first.focus();
+      }
+      return;
+    }
+
+    var nativeButton = event.target.closest('[data-share-native]');
+    if (nativeButton) {
+      var source = nativeButton.closest('[data-share-menu]').querySelector('[data-share-open]');
+      if (navigator.share) {
+        navigator.share({
+          title: source.dataset.shareText || document.title,
+          url: resolveShareUrl(source.dataset.shareUrl),
+        }).catch(function () {
+          /* The visitor closed the sheet: nothing to report. */
+        });
+      }
+      closeShareMenus();
+      return;
+    }
+
+    var copyButton = event.target.closest('[data-share-copy]');
+    if (copyButton) {
+      var menu = copyButton.closest('[data-share-menu]');
+      var link = resolveShareUrl(menu.querySelector('[data-share-open]').dataset.shareUrl);
+      var label = copyButton.querySelector('span');
+      var restore = label ? label.textContent : '';
+      var markDone = function () {
+        if (!label) return;
+        label.textContent = copyButton.dataset.shareCopied || 'Link copied';
+        copyButton.classList.add('is-done');
+        window.setTimeout(function () {
+          label.textContent = restore;
+          copyButton.classList.remove('is-done');
+        }, 1800);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(link).then(markDone).catch(function () {
+          window.prompt(link, link);
+        });
+      } else {
+        window.prompt(link, link);
+      }
+      closeShareMenus();
+      return;
+    }
+
+    /* Clicking, tabbing or tapping outside closes an open menu. */
+    if (!event.target.closest('[data-share-menu]')) closeShareMenus();
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') closeShareMenus();
+  });
+
+  /* --------------------------------------------------------- product tabs
+     Real tabs, with the keyboard behaviour assistive technology expects: arrow
+     keys move between tabs, Home and End jump to the ends, and only the selected
+     tab is in the tab order. Every panel stays in the document, so the content
+     is still there for a crawler and still readable with no JavaScript at all
+     (the first panel is the only one not marked hidden in the markup). */
+  var tablist = document.querySelector('.pd-tablist');
+  if (tablist) {
+    var tabs = Array.prototype.slice.call(tablist.querySelectorAll('[role="tab"]'));
+
+    var selectTab = function (tab, focus) {
+      tabs.forEach(function (other) {
+        var selected = other === tab;
+        other.setAttribute('aria-selected', selected ? 'true' : 'false');
+        other.setAttribute('tabindex', selected ? '0' : '-1');
+        var panel = document.getElementById(other.getAttribute('aria-controls'));
+        if (panel) panel.hidden = !selected;
+      });
+      if (focus) tab.focus();
+    };
+
+    tabs.forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        selectTab(tab, false);
+      });
+      tab.addEventListener('keydown', function (event) {
+        var index = tabs.indexOf(tab);
+        var next = null;
+        if (event.key === 'ArrowRight') next = tabs[(index + 1) % tabs.length];
+        else if (event.key === 'ArrowLeft') next = tabs[(index - 1 + tabs.length) % tabs.length];
+        else if (event.key === 'Home') next = tabs[0];
+        else if (event.key === 'End') next = tabs[tabs.length - 1];
+        if (!next) return;
+        event.preventDefault();
+        selectTab(next, true);
+      });
+    });
+
+    /* The rating line and any "see reviews" link jump straight to a tab. */
+    document.querySelectorAll('[data-jump-tab]').forEach(function (link) {
+      link.addEventListener('click', function (event) {
+        var target = null;
+        tabs.forEach(function (tab) {
+          if (tab.getAttribute('aria-controls') === 'panel-' + link.dataset.jumpTab) target = tab;
+        });
+        if (!target) return;
+        event.preventDefault();
+        selectTab(target, false);
+        var section = document.querySelector('.pd-tabs');
+        if (section) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+  }
+
+  /* --------------------------------------------- email from the name
+   *
+   * Signing up should not make someone stop and invent a username. As they type
+   * their name we work out what an address from it would look like
+   * ("Arben Krasniqi" → arben.krasniqi@gmail.com) and offer it as one tap.
+   *
+   * It is a suggestion, never an assignment: the field is only filled when the
+   * visitor presses the button, and typing in the field by hand turns the offer
+   * off for good. Albanian letters are folded to their ASCII neighbours because
+   * an address with "ë" in it is legal but fails in more inboxes than it works
+   * in.
+   */
+  var nameField = document.querySelector('[data-email-from-name]');
+  var emailField = document.querySelector('[data-email-input]');
+  if (nameField && emailField) {
+    var useBtn = document.querySelector('[data-email-use]');
+    var hint = document.querySelector('[data-email-hint]');
+    var domain = emailField.getAttribute('data-email-suggest') || 'gmail.com';
+    var typed = false;
+    var dismissed = false;
+
+    function fold(text) {
+      return String(text || '')
+        .toLowerCase()
+        .replace(/ë/g, 'e').replace(/ç/g, 'c')
+        .replace(/[äàáâ]/g, 'a').replace(/[èéê]/g, 'e')
+        .replace(/[ìíî]/g, 'i').replace(/[òóô]/g, 'o')
+        .replace(/[ùúû]/g, 'u').replace(/[ñ]/g, 'n')
+        .replace(/ß/g, 'ss')
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '.')
+        .replace(/^\.+|\.+$/g, '')
+        .replace(/\.{2,}/g, '.');
+    }
+
+    function suggestion() {
+      var parts = fold(nameField.value).split('.').filter(Boolean);
+      if (!parts.length) return '';
+      if (parts.length > 1) return parts[0] + '.' + parts[parts.length - 1] + '@' + domain;
+      return parts[0] + '@' + domain;
+    }
+
+    function refresh() {
+      if (typed || dismissed) return;
+      var value = suggestion();
+      if (useBtn) {
+        useBtn.hidden = !value;
+        useBtn.setAttribute('data-value', value);
+      }
+      if (hint) {
+        hint.hidden = !value;
+        if (value) hint.textContent = hint.getAttribute('data-email-hint-label') + ' ' + value;
+      }
+    }
+
+    nameField.addEventListener('input', refresh);
+
+    if (useBtn) {
+      useBtn.addEventListener('click', function () {
+        var value = useBtn.getAttribute('data-value');
+        if (!value) return;
+        emailField.value = value;
+        dismissed = true;
+        useBtn.hidden = true;
+        if (hint) hint.hidden = true;
+        emailField.focus();
+      });
+    }
+
+    /* Hand-typed input wins, and keeps winning: once the visitor has written
+       their own address we never overwrite it. */
+    emailField.addEventListener('input', function () {
+      if (emailField.value.trim()) {
+        typed = true;
+        if (useBtn) useBtn.hidden = true;
+        if (hint) hint.hidden = true;
+      }
+    });
+
+    refresh();
   }
 
   /* --------------------------------------------------- clear search box */

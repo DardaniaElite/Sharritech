@@ -594,6 +594,145 @@ p { text-wrap: pretty; }
   transition: transform 520ms var(--ease);
 }
 .gallery-main .placeholder { color: var(--ink-300); }
+/* ------------------------------------------------------ admin security page */
+.recovery-grid {
+  display: grid; gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  margin-top: 12px;
+}
+.recovery-grid code {
+  padding: 10px 12px; border-radius: var(--r-sm);
+  background: var(--surface-2, #eef2f7); border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9rem; letter-spacing: 0.04em; text-align: center;
+}
+.steps { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 8px; font-size: 0.9rem; }
+.setup-key, .setup-url {
+  display: inline-block; padding: 6px 10px; margin-top: 4px;
+  background: var(--surface-2, #eef2f7); border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.86rem; word-break: break-all;
+}
+.auth-note {
+  display: grid; gap: 4px; padding: 12px;
+  border-radius: var(--r-md); background: var(--warn-50, #fff8e6);
+  border: 1px solid var(--warn-200, #f0d48a); margin-bottom: 12px;
+}
+.auth-details { margin-bottom: 12px; font-size: 0.86rem; }
+.auth-details summary { cursor: pointer; color: var(--ink-600); }
+.input-sm { padding: 6px 8px; font-size: 0.86rem; }
+
+/* ------------------------------------------------------------ cart & checkout
+   The cart page is a shell: the browser fills it from localStorage, so these
+   rules must handle an empty list, a full list, and the moment in between. */
+.cart-btn { position: relative; }
+.cart-count {
+  position: absolute; top: -2px; right: -2px;
+  min-width: 18px; height: 18px; padding: 0 4px;
+  display: grid; place-items: center;
+  border-radius: 999px;
+  background: var(--brand-600, #234fd0); color: #fff;
+  font-size: 0.66rem; font-weight: 700; line-height: 1;
+}
+
+.cart-layout, .checkout-layout { display: grid; gap: 20px; align-items: start; }
+@media (min-width: 900px) {
+  .cart-layout { grid-template-columns: minmax(0, 1fr) 330px; }
+  .checkout-layout { grid-template-columns: minmax(0, 1fr) 330px; }
+}
+
+.cart-main { min-width: 0; }
+.cart-empty {
+  display: grid; justify-items: center; gap: 10px;
+  padding: 44px 20px; text-align: center; color: var(--ink-500);
+}
+
+.cart-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.cart-line {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) auto;
+  gap: 14px; align-items: center;
+  padding: 12px;
+  background: #fff; border: 1px solid var(--line); border-radius: var(--r-md);
+}
+.cart-line-media {
+  display: block; width: 88px; height: 88px;
+  border-radius: var(--r-sm); overflow: hidden; background: #fff;
+  border: 1px solid var(--line);
+}
+.cart-line-media img { width: 100%; height: 100%; object-fit: contain; }
+.cart-line-body { display: grid; gap: 4px; min-width: 0; }
+.cart-line-name { font-weight: 600; color: var(--ink-900); }
+.cart-line-side { display: grid; gap: 6px; justify-items: end; text-align: right; }
+
+.cart-qty {
+  display: inline-flex; align-items: center; gap: 0;
+  border: 1px solid var(--line); border-radius: 999px; overflow: hidden;
+  width: fit-content; margin-top: 4px;
+}
+.qty-btn {
+  width: 30px; height: 30px; border: 0; background: #fff;
+  font-size: 1rem; font-weight: 700; color: var(--ink-700); cursor: pointer;
+}
+.qty-btn:hover { background: var(--surface-2, #eef2f7); }
+.qty-value { min-width: 34px; text-align: center; font-weight: 700; font-size: 0.86rem; }
+
+.cart-remove {
+  border: 0; background: none; cursor: pointer;
+  color: var(--ink-400, #8a94a6); font-size: 1.15rem; line-height: 1;
+  padding: 2px 4px;
+}
+.cart-remove:hover { color: var(--danger-600, #c0392b); }
+
+.cart-summary, .checkout-summary { position: sticky; top: 90px; display: grid; gap: 12px; }
+.cart-totals { margin: 0; display: grid; gap: 8px; }
+.cart-totals > div { display: flex; justify-content: space-between; gap: 12px; }
+.cart-totals dt { color: var(--ink-500); }
+.cart-totals dd { margin: 0; font-weight: 600; }
+.cart-total-row { padding-top: 10px; border-top: 1px solid var(--line); }
+.cart-total-row dd { font-size: 1.15rem; }
+
+.cart-lines-compact { display: grid; gap: 8px; list-style: none; margin: 0 0 4px; padding: 0; }
+.cart-line-compact { display: flex; justify-content: space-between; gap: 10px; font-size: 0.86rem; }
+
+.field { display: grid; gap: 6px; margin-bottom: 14px; }
+.field > span:first-child { font-size: 0.82rem; font-weight: 600; color: var(--ink-700); }
+.field-hint { font-size: 0.74rem; color: var(--ink-500); }
+
+.fulfilment-choices { display: grid; gap: 10px; margin-bottom: 16px; }
+.choice {
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md);
+  cursor: pointer;
+}
+.choice:has(input:checked) { border-color: var(--brand-500, #234fd0); background: var(--brand-50, #eef4ff); }
+.choice input { margin-top: 3px; }
+.choice-body { display: grid; gap: 2px; }
+
+.order-placed { display: grid; gap: 12px; justify-items: start; padding: 30px; }
+.order-check {
+  display: grid; place-items: center;
+  width: 56px; height: 56px; border-radius: 50%;
+  background: var(--ok-50, #e7f7ec); color: var(--ok-600, #1e7d3f);
+}
+.order-number {
+  display: grid; gap: 2px;
+  padding: 10px 16px; border-radius: var(--r-md);
+  background: var(--surface-2, #eef2f7); font-size: 1.1rem;
+}
+.order-table { width: 100%; border-collapse: collapse; }
+.order-table td { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.order-table-total td { font-weight: 700; border-bottom: 0; }
+.ta-right { text-align: right; }
+
+@media (max-width: 560px) {
+  .cart-line { grid-template-columns: 64px minmax(0, 1fr); }
+  .cart-line-media { width: 64px; height: 64px; }
+  .cart-line-side { grid-column: 1 / -1; flex-direction: row; justify-items: stretch; }
+  .cart-line-side { display: flex; justify-content: space-between; align-items: center; }
+}
+
 /* ------------------------------------------------------------- map embed
    A branch card carries a small map above its details. The aspect ratio is
    fixed so the card does not jump while the map loads, and the iframe is
@@ -1277,4 +1416,136 @@ table.data .row-actions { display: flex; gap: 6px; justify-content: flex-end; }
   .brand-mark-spark, .brand-mark-orbit, .hero::after { animation: none !important; }
   .brand:hover .brand-mark-ridge { animation: none !important; }
   .hero-card, .site-header, .brand-mark-bg { transition: none !important; }
+}
+
+/* ------------------------------------------------------- cookie notice */
+/*
+ * A quiet bar at the bottom of the page. It is not a modal: the shop stays
+ * usable underneath it, so a visitor who ignores it loses nothing.
+ */
+.cookie-notice {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  padding: 0 var(--gutter);
+  padding-bottom: max(0px, env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -8px 30px rgb(0 0 0 / 8%);
+}
+.cookie-notice[hidden] {
+  display: none;
+}
+.cookie-inner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 14px 0;
+}
+.cookie-text {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.cookie-text b {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 0.95rem;
+}
+.cookie-text p {
+  margin: 0;
+  color: var(--muted);
+}
+.cookie-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.cookie-details {
+  margin-top: 8px;
+  font-size: 0.85rem;
+}
+.cookie-details summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 600;
+}
+.cookie-details summary:hover {
+  color: var(--brand-600);
+}
+.cookie-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+.cookie-list li {
+  margin-bottom: 4px;
+}
+.cookie-list code {
+  font-size: 0.8rem;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+/* ----------------------------------------------------- branch helper */
+/*
+ * Sits inside the locations block. The result appears in place, so pressing the
+ * button never moves the page under the visitor.
+ */
+.branch-helper {
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.branch-helper .btn {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+}
+.branch-helper .btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.branch-result {
+  margin-top: 10px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.branch-result[hidden] {
+  display: none;
+}
+.branch-result strong {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 2px;
+}
+.branch-all {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+.branch-note {
+  margin: 8px 0 0;
+}
+
+@media (max-width: 640px) {
+  .cookie-actions {
+    width: 100%;
+  }
+  .cookie-actions .btn {
+    flex: 1 1 auto;
+  }
 }

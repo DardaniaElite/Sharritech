@@ -7,24 +7,30 @@
 
 const { html, raw, localeHref, telHref, telDisplay, waHref, isDialable, safeUrl } = require('./helpers');
 const { icon } = require('./icons');
+const { cookieNotice } = require('./consent');
 const { t } = require('../i18n');
 
 const CATEGORY_NAV_LIMIT = 6;
 
-/** Brand link with an animated, accessible SharriTech symbol. */
 /**
- * Brand mark.
+ * The SharriTech symbol, inlined.
  *
- * Kept as a template rather than built inline so the gradient id can be made
- * unique per instance (see brandLink). The mark is inline SVG on purpose: it
- * animates with CSS and needs no extra request.
+ * One continuous 4.8-unit stroke that climbs Sharri's ridge, drops into the
+ * saddle between the two peaks, then climbs the major ridge and turns straight
+ * down to become the stem of a T. The crossbar sits under the crest, where a T's
+ * bar belongs. So the same six points are a mountain and a letter: the shop's
+ * home in the Sharri mountains, and the T of Tech.
+ *
+ * Two paths rather than one, because the hover state redraws the ridge while the
+ * crossbar stays put — a single merged path cannot do that. Both come from the
+ * same numbers in brand/scripts/build-logo.js, so the header cannot drift away
+ * from the exported logo files.
+ *
+ * 60.53 is the ridge's own length; the draw animation needs it for dasharray.
  */
-const MARK_TEMPLATE = `<svg class="brand-mark-svg" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
-  <defs><linearGradient id="__GRADIENT_ID__" x1="7" y1="7" x2="41" y2="41" gradientUnits="userSpaceOnUse"><stop stop-color="#8BC5FF"/><stop offset=".52" stop-color="#4388F5"/><stop offset="1" stop-color="#765CF4"/></linearGradient></defs>
-  <rect class="brand-mark-bg" x="1" y="1" width="46" height="46" rx="14"/>
-  <path class="brand-mark-ridge" d="M9 31.5 17.4 15l6.1 11.3 5.4-9.1 10.1 14.3" fill="none" stroke="url(#__GRADIENT_ID__)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <path class="brand-mark-spark" d="m29.4 8.8-2.1 6.1 5.1-1.1-4.2 7.1" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle class="brand-mark-orbit" cx="37.4" cy="10.8" r="2" fill="#8BC5FF"/>
+const MARK_TEMPLATE = `<svg class="brand-mark-svg" viewBox="1.6 6 35.8 25.4" aria-hidden="true" focusable="false">
+  <path class="brand-mark-ridge" d="M4 29 L11.4 16.6 L17.8 24.8 L27 10.4 L27 29" fill="none" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round" pathLength="60.53"/>
+  <rect class="brand-mark-bar" x="13" y="6" width="26" height="4.8" rx="2.4"/>
 </svg>`;
 
 /**
@@ -43,21 +49,16 @@ function brandLink(settings, locale, slot) {
   const splitAt = clean.toLowerCase().lastIndexOf('tech');
   const first = splitAt > 1 ? clean.slice(0, splitAt) : clean;
   const second = splitAt > 1 ? clean.slice(splitAt) : '';
-  /*
-   * The mark is an inline SVG so it can animate, and an inline SVG that uses a
-   * gradient needs an id to reference. That id must be unique per instance:
-   * this logo renders in the header, the mobile drawer and the footer, so a
-   * hardcoded id put three identical ids in every document. The audit flags
-   * that as invalid HTML, and a duplicate id means the browser resolves
-   * url(#...) to whichever copy it found first.
-   */
-  const gradientId = `sharriMarkGradient-${slot}`;
-  const mark = MARK_TEMPLATE.replace(/__GRADIENT_ID__/g, gradientId);
+  /* The mark is inline so it can animate with CSS and costs no request. It no
+     longer carries a gradient id: the symbol is two flat colours by design, so
+     the "duplicate id in three places" problem it used to have is gone. `slot`
+     is still passed by the call sites and still names the instance, which the
+     footer and drawer variants use for their own styling hooks. */
   return html`
     <a href="${localeHref('/', locale)}" class="brand"
        aria-label="${name} — ${settings.tagline || 'Technology and home appliances'}">
-      ${raw(mark)}
-      <span class="brand-text">
+      ${raw(MARK_TEMPLATE)}
+      <span class="brand-text" data-slot="${slot}">
         <span class="brand-name">${first}<em>${second}</em></span>
         <span class="brand-tag">${settings.tagline || ''}</span>
       </span>
@@ -85,7 +86,7 @@ function languageSwitch(locale, path) {
   `;
 }
 
-function header({ settings, locale, path, pathname, categories, user }) {
+function header({ settings, locale, path, pathname, categories, user, shopper = null }) {
   const tr = (key) => t(locale, key);
   /* `path` carries the query string so the language switch can preserve it;
      `pathname` is the bare route and is what active-navigation compares. */
@@ -95,6 +96,36 @@ function header({ settings, locale, path, pathname, categories, user }) {
 
   return html`
     <a class="skip-link" href="#main">${tr('a11y.skip')}</a>
+
+    ${/*
+      Announcement strip.
+
+      One short line of reassurance above the header, the way every shop in the
+      region opens. It is not a promo banner that rotates and steals attention:
+      it states delivery and payment terms that are true, and it can be switched
+      off from settings so it never becomes permanent furniture.
+    */ ''}
+    ${settings.announcement !== false
+      ? html`
+        <div class="announce" role="region" aria-label="${tr('a11y.announce')}">
+          <div class="container announce-inner">
+            <span class="announce-item">
+              ${raw(icon('truck', { size: 15 }))} ${tr('announce.delivery')}
+            </span>
+            <span class="announce-sep" aria-hidden="true"></span>
+            <span class="announce-item">
+              ${raw(icon('shield', { size: 15 }))} ${tr('announce.secure')}
+            </span>
+            ${isDialable(settings.phone)
+              ? html`<span class="announce-sep" aria-hidden="true"></span>
+                <a class="announce-item announce-link" href="${telHref(settings.phone)}">
+                  ${raw(icon('phone', { size: 15 }))} ${telDisplay(settings.phone)}
+                </a>`
+              : ''}
+          </div>
+        </div>`
+      : ''}
+
     <header class="site-header">
       <div class="container header-inner">
         ${brandLink(settings, locale, 1)}
@@ -104,6 +135,11 @@ function header({ settings, locale, path, pathname, categories, user }) {
              ${raw(here === '/' ? 'aria-current="page"' : '')}>${tr('nav.home')}</a>
           <a href="${localeHref('/produkte', locale)}"
              ${raw(here.startsWith('/produkte') ? 'aria-current="page"' : '')}>${tr('nav.products')}</a>
+          ${/* The order history, in the main navigation rather than buried under
+               an account icon: "where is my order" is one of the two reasons
+               anyone comes back to a shop's website. */ ''}
+          <a href="${localeHref('/llogaria', locale)}"
+             ${raw(here.startsWith('/llogaria') ? 'aria-current="page"' : '')}>${tr('nav.account')}</a>
           ${navCats.map((cat) => {
             const name = locale === 'en' && cat.nameEn ? cat.nameEn : locale === 'de' && cat.nameDe ? cat.nameDe : cat.name;
             const href = localeHref(`/kategoria/${cat.slug}`, locale);
@@ -120,9 +156,36 @@ function header({ settings, locale, path, pathname, categories, user }) {
             <input type="search" name="q" value="${searchValue}" placeholder="${tr('nav.search')}"
                    aria-label="${tr('nav.search')}" autocomplete="off">
             ${locale !== 'sq' ? html`<input type="hidden" name="lang" value="${locale}">` : ''}
-            <button class="sr-only" type="submit">${tr('nav.search')}</button>
+            <button class="search-submit" type="submit">${tr('nav.searchAction')}</button>
           </form>
           ${languageSwitch(locale, path)}
+          <a class="icon-btn wish-btn" href="/te-preferuar${locale === 'sq' ? '' : `?lang=${locale}`}"
+             aria-label="${tr('wishlist.open')}" title="${tr('wishlist.open')}">
+            ${raw(icon('heart', { size: 20 }))}
+            <span class="cart-count" data-wish-count hidden>0</span>
+          </a>
+          ${/* Only shown once something is in the comparison list: an empty
+               compare icon in the header would be a dead end on every visit. */ ''}
+          <a class="icon-btn compare-btn" href="/krahaso${locale === 'sq' ? '' : `?lang=${locale}`}"
+             aria-label="${tr('product.compare')}" title="${tr('product.compare')}"
+             data-compare-link hidden>
+            ${raw(icon('compare', { size: 20 }))}
+            <span class="cart-count" data-compare-count hidden>0</span>
+          </a>
+          ${shopper
+            ? html`<a class="icon-btn account-btn is-signed-in" href="/llogaria${locale === 'sq' ? '' : `?lang=${locale}`}"
+                    aria-label="${shopper.name || shopper.email}" title="${shopper.name || shopper.email}">
+                <span class="account-initial" aria-hidden="true">${String(shopper.name || shopper.email || '?').trim().slice(0, 1).toUpperCase()}</span>
+              </a>`
+            : html`<a class="icon-btn account-btn" href="/llogaria${locale === 'sq' ? '' : `?lang=${locale}`}"
+                    aria-label="${tr('nav.account')}" title="${tr('nav.account')}">
+                ${raw(icon('user', { size: 19 }))}
+              </a>`}
+          <a class="icon-btn cart-btn" href="/shporta${locale === 'sq' ? '' : `?lang=${locale}`}"
+             aria-label="${tr('cart.open')}" title="${tr('cart.open')}">
+            ${raw(icon('cart', { size: 20 }))}
+            <span class="cart-count" data-cart-count hidden>0</span>
+          </a>
           ${user
             ? html`<a class="icon-btn" href="/admin" title="${tr('nav.admin')}">${raw(icon('cog', { size: 19 }))}</a>`
             : ''}
@@ -132,6 +195,32 @@ function header({ settings, locale, path, pathname, categories, user }) {
           </button>
         </div>
       </div>
+
+      ${/*
+        Category strip.
+
+        A shop menu belongs under the shop name once there are more than a
+        handful of departments: it is the row a customer reads to understand what
+        this shop actually sells, and it keeps the main nav short. Rendered only
+        when there are categories, so an empty catalogue shows no empty bar.
+      */ ''}
+      ${navCats.length
+        ? html`
+          <div class="catstrip">
+            <div class="container catstrip-inner">
+              <a class="catstrip-all" href="${localeHref('/produkte', locale)}">
+                ${raw(icon('grid', { size: 15 }))} ${tr('nav.allCategories')}
+              </a>
+              <nav class="catstrip-links" aria-label="${tr('nav.categories')}">
+                ${(categories || []).map((cat) => {
+                  const name = locale === 'en' && cat.nameEn ? cat.nameEn : locale === 'de' && cat.nameDe ? cat.nameDe : cat.name;
+                  return html`<a href="${localeHref(`/kategoria/${cat.slug}`, locale)}"
+                    ${raw(here === `/kategoria/${cat.slug}` ? 'aria-current="page"' : '')}>${name}</a>`;
+                })}
+              </nav>
+            </div>
+          </div>`
+        : ''}
     </header>
 
     <div class="drawer" id="drawer" data-open="false" hidden>
@@ -233,6 +322,9 @@ function layout(ctx) {
     title, description = '', locale = 'sq', path = '/', pathname = '', settings, categories = [],
     user = null, body, jsonLd = null, noIndex = false, bodyClass = '',
     image = '', ogType = 'website',
+    /* The signed-in shopper, if any. Null for a visitor and always null in the
+       static export, which has no accounts. */
+    shopper = null,
   } = ctx;
 
   const metaDescription = description || settings.tagline || '';
@@ -259,6 +351,10 @@ function layout(ctx) {
   <meta property="og:url" content="${canonical}">
   <link rel="stylesheet" href="/css/site.css">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <!-- The .ico is the fallback for browsers that ignore SVG icons; the
+       apple-touch-icon is what iOS puts on a home screen. -->
+  <link rel="alternate icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
   <meta name="theme-color" content="#0b1120">
   <meta property="og:type" content="${ogType}">
   <meta property="og:site_name" content="${settings.brandName || 'SharriTech'}">
@@ -277,9 +373,10 @@ function layout(ctx) {
   ${jsonLd ? raw(`<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>`) : ''}
 </head>
 <body class="${bodyClass}">
-  ${header({ settings, locale, path, pathname, categories, user })}
+  ${header({ settings, locale, path, pathname, categories, user, shopper })}
   <main id="main">${raw(body)}</main>
   ${footer({ settings, locale, categories })}
+  ${settings.cookieNotice !== false ? cookieNotice({ locale }) : ''}
   <script src="/js/site.js" defer></script>
 </body>
 </html>`;

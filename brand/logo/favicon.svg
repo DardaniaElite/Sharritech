@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="SharriTech">
+  <rect width="64" height="64" rx="14" fill="#0b1120"/>
+  <g transform="translate(32 32) scale(1.42) translate(-19 -18.4)">
+    <g fill="none" stroke="#ffffff" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 29 L11.4 16.6 L17.8 24.8 L27 10.4 L27 29"/></g>
+    <rect x="13" y="6" width="26" height="4.8" rx="2.4" fill="#38b6df"/>
+  </g>
+</svg>

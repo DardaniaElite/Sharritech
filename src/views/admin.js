@@ -15,8 +15,13 @@ const NAV = [
   { href: '/admin', icon: 'chart', label: 'Përmbledhje', key: 'dashboard' },
   { href: '/admin/produktet', icon: 'box', label: 'Produktet', key: 'products' },
   { href: '/admin/kategorite', icon: 'grid', label: 'Kategoritë', key: 'categories' },
-  { href: '/admin/mesazhet', icon: 'inbox', label: 'Porositë', key: 'messages' },
+  { href: '/admin/porosite', icon: 'cart', label: 'Porositë', key: 'orders' },
+  { href: '/admin/turne', icon: 'clock', label: 'Turne', key: 'shifts' },
+  { href: '/dorezimi', icon: 'truck', label: 'Dorëzimi', key: 'courier' },
+  { href: '/admin/mesazhet', icon: 'inbox', label: 'Mesazhet', key: 'messages' },
+  { href: '/admin/email', icon: 'mail', label: 'Email-et', key: 'outbox' },
   { href: '/admin/cilesimet', icon: 'cog', label: 'Cilësimet', key: 'settings' },
+  { href: '/admin/siguria', icon: 'shield', label: 'Siguria', key: 'security' },
   { href: '/admin/llogaria', icon: 'user', label: 'Llogaria', key: 'account' },
 ];
 
@@ -104,7 +109,24 @@ function adminLayout({ title, active, user, stats, body, flash, topActions = '',
 
 /* ----------------------------------------------------------------- login */
 
-function loginPage({ csrf, error, notice, username = '', locked = false }) {
+/**
+ * The Google mark, inline.
+ *
+ * The brand guidelines for "Sign in with Google" require their mark, the
+ * wordmark rendered as text rather than an image, and no other logo in the
+ * button. This is the four-colour G at 18 px; the wordmark beside it is the
+ * button's own text.
+ */
+function googleMark() {
+  return `<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+    <path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-3.1-.4-4.5H24v8.5h11.8c-.5 2.7-2 5-4.4 6.6v5.5h7.1c4.1-3.8 6.6-9.4 6.6-16.1z"/>
+    <path fill="#34A853" d="M24 46c5.9 0 10.9-2 14.5-5.4l-7.1-5.5c-2 1.3-4.5 2.1-7.4 2.1-5.7 0-10.5-3.8-12.2-9H4.5v5.7C8.1 41.1 15.4 46 24 46z"/>
+    <path fill="#FBBC05" d="M11.8 28.2c-.4-1.3-.7-2.7-.7-4.2s.3-2.9.7-4.2V14H4.5C3 17.1 2.2 20.4 2.2 24s.9 6.9 2.3 10l7.3-5.8z"/>
+    <path fill="#EA4335" d="M24 10.8c3.2 0 6.1 1.1 8.4 3.3l6.3-6.3C34.9 4.1 29.9 2 24 2 15.4 2 8.1 6.9 4.5 14l7.3 5.8c1.7-5.2 6.5-9 12.2-9z"/>
+  </svg>`;
+}
+
+function loginPage({ csrf, error, notice, username = '', locked = false, googleReady = false }) {
   return html`<!DOCTYPE html>
 <html lang="sq">
 <head>
@@ -147,6 +169,17 @@ function loginPage({ csrf, error, notice, username = '', locked = false }) {
           ${raw(icon('lock', { size: 17 }))} Hyr
         </button>
       </form>
+
+      ${googleReady
+        ? html`
+          <div class="login-or"><span>ose</span></div>
+          <a class="btn btn-block btn-ghost login-google" href="/admin/google">
+            ${raw(googleMark())} Vazhdo me Google
+          </a>
+          <p class="tiny muted mt-10 text-center">
+            Vetëm adresa e regjistruar si personel pranohet. Kjo nuk krijon llogari.
+          </p>`
+        : ''}
 
       <p class="tiny muted mt-18 text-center">
         <a href="/" class="link-strong">← Kthehu në faqen kryesore</a>
@@ -787,6 +820,736 @@ function localeBadge(locale) {
   return html`<span class="tag ${info.cls}" title="Gjuha e vizitorit: ${info.label}">${info.flag} ${info.label}</span>`;
 }
 
+/* ------------------------------------------------------------- security */
+
+/**
+ * Two-factor enrolment and remembered devices.
+ *
+ * The QR is an <img> pointing at a data URI rather than an inline SVG, and it is
+ * generated here with no dependency: a real QR encoder is a lot of code, so the
+ * page offers the setup key and the otpauth link instead, which every
+ * authenticator app accepts by paste. The key is the same 32 characters the QR
+ * would carry.
+ */
+function securityPage({
+  user, stats, flash, enabled, enrolledAt, secret, otpauth,
+  recoveryCodes = null, recoveryLeft = 0, devices = [], currentDeviceId = '',
+  pending = [],
+}) {
+  return adminLayout({
+    title: 'Siguria',
+    active: 'security',
+    user,
+    stats,
+    flash,
+    body: html`
+      ${recoveryCodes
+        ? html`
+          <div class="card-box">
+            <div class="card-box-head"><h2>Kodet e rezervës</h2></div>
+            <div class="card-box-body">
+              <p class="small">
+                Ruajini <b>tani</b>. Secili kod punon një herë vetëm, dhe nuk do t'i shihni më —
+                ne mbajmë vetëm gjurmë të kriptuar.
+              </p>
+              <div class="recovery-grid">
+                ${recoveryCodes.map((code) => html`<code>${code}</code>`)}
+              </div>
+              <p class="tiny muted mt-10">
+                Pa këto, humbja e telefonit do të thotë humbja e hyrjes në admin.
+              </p>
+            </div>
+          </div>`
+        : ''}
+
+      <div class="card-box">
+        <div class="card-box-head">
+          <h2>Verifikimi me dy hapa (2FA)</h2>
+          ${enabled ? html`<span class="tag tag-ok">Aktiv</span>` : html`<span class="tag tag-err">Jo aktiv</span>`}
+        </div>
+        <div class="card-box-body">
+          ${enabled
+            ? html`
+              <p class="small">
+                Aktiv më ${String(enrolledAt).slice(0, 10)}.
+                Ju mbeten <b>${recoveryLeft}</b> kode rezerve.
+              </p>
+              <p class="small muted">
+                Hyrja tashmë kërkon fjalëkalim <b>dhe</b> një kod nga aplikacioni. Pajisjet e
+                besuara nuk e kërkojnë kodin sa herë, por fjalëkalimin e kërkojnë gjithmonë.
+              </p>
+              <form method="post" action="/admin/siguria/caktivizo" class="mt-14">
+                <label class="field">
+                  <span>Fjalëkalimi aktual</span>
+                  <input class="input" type="password" name="password" required autocomplete="current-password">
+                </label>
+                <button class="btn btn-ghost" type="submit">Çaktivizo 2FA</button>
+              </form>`
+            : html`
+              <p class="small">
+                Kjo është mbrojtja më e rëndësishme e kontrollit të adminit. Edhe nëse dikush e
+                mëson fjalëkalimin, nuk hyn dot pa kodin.
+              </p>
+              <ol class="steps">
+                <li>Instaloni <b>Google Authenticator</b>, <b>Authy</b> ose <b>1Password</b>.</li>
+                <li>Shtoni një llogari dhe zgjidhni "shkruaj çelësin" (jo skanim).</li>
+                <li>
+                  Çelësi: <code class="setup-key">${secret}</code>
+                </li>
+                <li>Shkruani 6 shifrat që tregon aplikacioni.</li>
+              </ol>
+              ${otpauth
+                ? html`<p class="tiny muted">Ose, nëse aplikacioni e hap vetë, kyçni këtë lidhje:<br>
+                    <code class="setup-url">${otpauth}</code></p>`
+                : ''}
+              <form method="post" action="/admin/siguria/aktivizo" class="mt-14">
+                <label class="field">
+                  <span>Kodi 6-shifror</span>
+                  <input class="input" type="text" name="code" inputmode="numeric"
+                         pattern="[0-9]*" maxlength="6" placeholder="123456" required>
+                </label>
+                <button class="btn" type="submit">Aktivizo 2FA</button>
+              </form>`}
+        </div>
+      </div>
+
+      ${pending.length
+        ? html`
+          <div class="card-box">
+            <div class="card-box-head">
+              <h2>Pajisje në pritje</h2>
+              <span class="tag tag-warn">${pending.length}</span>
+            </div>
+            <div class="card-box-body">
+              <p class="small">
+                Këto pajisje kanë dhënë fjalëkalimin e saktë dhe presin aprovimin tuaj.
+                Aprovojini vetëm nëse i njihni — kjo është pika ku një fjalëkalim i vjedhur
+                ndalet.
+              </p>
+              <table class="table mt-14">
+                <thead><tr><th>Pajisja</th><th>Kërkuar</th><th></th></tr></thead>
+                <tbody>
+                  ${pending.map(
+                    (item) => html`
+                      <tr>
+                        <td>
+                          ${item.label}
+                          <div class="tiny muted">${item.ip || 'pa IP'}</div>
+                        </td>
+                        <td class="small muted">
+                          ${String(item.requestedAt || '').slice(0, 16).replace('T', ' ')}
+                        </td>
+                        <td class="ta-right">
+                          <form method="post" action="/admin/siguria/pritje/${item.id}">
+                            <button class="btn btn-sm btn-brand" type="submit">Aprovo</button>
+                          </form>
+                        </td>
+                      </tr>`
+                  )}
+                </tbody>
+              </table>
+              <p class="tiny muted mt-10">
+                Kërkesa skadon vetë pas 10 minutash, dhe mund të aprovohet vetëm një herë.
+              </p>
+            </div>
+          </div>`
+        : ''}
+
+      <div class="card-box">
+        <div class="card-box-head"><h2>Pajisjet e besuara</h2></div>
+        <div class="card-box-body">
+          <p class="small muted">
+            Pajisja e parë që hyn aprovohet vetë. Çdo pajisje e re kërkon kod, dhe mbetet e
+            besuar derisa ta hiqni nga kjo listë.
+          </p>
+          ${devices.length
+            ? html`<table class="table mt-14">
+                <thead>
+                  <tr><th>Pajisja</th><th>Herë e fundit</th><th></th></tr>
+                </thead>
+                <tbody>
+                  ${devices.map(
+                    (device) => html`
+                      <tr>
+                        <td>
+                          ${device.label || 'Browser'}
+                          ${device.id === currentDeviceId ? html`<span class="tag tag-brand">kjo pajisje</span>` : ''}
+                          ${device.revokedAt ? html`<span class="tag tag-err">e hequr</span>` : ''}
+                        </td>
+                        <td class="small muted">${String(device.lastSeenAt || device.createdAt || '').slice(0, 16).replace('T', ' ')}</td>
+                        <td class="ta-right">
+                          ${device.revokedAt
+                            ? ''
+                            : html`<form method="post" action="/admin/siguria/pajisjet/${device.id}">
+                                <input class="input input-sm" type="password" name="password"
+                                       placeholder="Fjalëkalimi" required style="max-width:150px">
+                                <button class="btn btn-sm btn-ghost" type="submit">Hiq</button>
+                              </form>`}
+                        </td>
+                      </tr>`
+                  )}
+                </tbody>
+              </table>`
+            : html`<p class="muted mt-10">Asnjë pajisje e besuar ende.</p>`}
+        </div>
+      </div>
+    `,
+  });
+}
+
+/* ------------------------------------------------------------ verification */
+
+/**
+ * The step between a correct password and a session.
+ *
+ * Two different reasons land here: this account has an authenticator enrolled,
+ * and/or this browser has never been seen before. Both are shown on one page
+ * because a visitor can hit both at once, and asking a question twice is worse
+ * than asking it well once.
+ *
+ * New devices are not approved from this page. Someone holding a stolen
+ * password must not be able to approve their own device — the approval has to
+ * come from an already-trusted one, in the admin.
+ */
+function verifyPage({ csrf, needsCode, needsApproval, error, deviceLabel, canApprove }) {
+  return `<!DOCTYPE html>
+<html lang="sq">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verifikim — SharriTech</title>
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body class="admin-body">
+  <main class="admin-auth">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <span class="brand-name">Sharri<em>Tech</em></span>
+        <span class="brand-tag">Verifikim</span>
+      </div>
+
+      ${error ? `<div class="alert alert-err" role="alert">${error}</div>` : ''}
+
+      <form method="post" action="/admin/verifikim" class="auth-form">
+        <input type="hidden" name="_csrf" value="${csrf}">
+
+        ${needsCode
+          ? `<label class="field">
+               <span>Kodi nga aplikacioni</span>
+               <input class="input" type="text" name="code" inputmode="numeric"
+                      autocomplete="one-time-code" pattern="[0-9]*" maxlength="11"
+                      placeholder="123456" required autofocus>
+               <span class="field-hint">6 shifra nga Google Authenticator, Authy ose 1Password.</span>
+             </label>
+             <details class="auth-details">
+               <summary>Nuk e keni aplikacionin?</summary>
+               <p class="tiny muted">Shkruani një nga kodet e rezervës që ruajtët kur e aktivizuat.</p>
+               <label class="field">
+                 <span>Kod rezerve</span>
+                 <input class="input" type="text" name="recovery" maxlength="15" placeholder="XXXXX-XXXXX">
+               </label>
+             </details>`
+          : ''}
+
+        ${needsApproval
+          ? `<div class="auth-note">
+               <b>Pajisje e re: ${deviceLabel || 'e panjohur'}</b>
+               <p class="tiny muted">Kjo pajisje nuk është përdorur më parë për të hyrë në admin.
+               ${canApprove
+                 ? 'Aprovojeni nga një pajisje tashmë e besuar te Cilësimet → Pajisjet.'
+                 : 'Hyni nga një pajisje e besuar dhe aprovojeni te Cilësimet → Pajisjet.'}</p>
+             </div>`
+          : ''}
+
+        ${needsCode ? `<button class="btn btn-lg btn-block" type="submit">Vazhdo</button>` : ''}
+      </form>
+
+      <a class="btn btn-ghost btn-block" href="/admin/login">Kthehu te hyrja</a>
+    </div>
+  </main>
+</body>
+</html>`;
+}
+
+/* ---------------------------------------------------------------- orders */
+
+const ORDER_STATUS = {
+  new: { label: 'E re', cls: 'tag-brand' },
+  confirmed: { label: 'Konfirmuar', cls: 'tag-ok' },
+  ready: { label: 'Gati', cls: 'tag-ok' },
+  delivered: { label: 'Dorëzuar', cls: '' },
+  cancelled: { label: 'Anuluar', cls: 'tag-err' },
+};
+
+function money(value) {
+  const n = Number(value) || 0;
+  return `€${n % 1 === 0 ? n : n.toFixed(2)}`;
+}
+
+/**
+ * The order list.
+ *
+ * Opens on open orders, because that is the only view with anything to act on.
+ * Every row shows enough to decide without opening it: what, how much, where it
+ * goes, and how to reach the buyer.
+ */
+function ordersPage({ user, stats, orders, filter = 'open', flash }) {
+  const filters = [
+    ['open', 'Në pritje'],
+    ['new', 'Të reja'],
+    ['delivered', 'Dorëzuar'],
+    ['cancelled', 'Anuluar'],
+    ['all', 'Të gjitha'],
+  ];
+
+  return adminLayout({
+    title: 'Porositë',
+    active: 'orders',
+    user,
+    stats,
+    flash,
+    body: html`
+      <div class="card-box">
+        <div class="card-box-head">
+          <h2>Filtro</h2>
+        </div>
+        <div class="card-box-body">
+          <div class="chip-row">
+            ${filters.map(
+              (code, label) => html`<a class="chip ${filter === code ? 'chip-active' : ''}"
+                href="/admin/porosite${code === 'open' ? '' : `?statusi=${code}`}">${label} (${code === 'open' ? stats.open : code === 'all' ? stats.total : orders.filter((o) => o.status === code).length})</a>`
+            )}
+          </div>
+        </div>
+      </div>
+
+      ${orders.length
+        ? html`<div class="stack-14">
+            ${orders.map((order) => {
+              const status = ORDER_STATUS[order.status] || ORDER_STATUS.new;
+              return html`
+                <div class="card-box">
+                  <div class="card-box-head">
+                    <div>
+                      <h2>
+                        ${order.number}
+                        <span class="tag ${status.cls}">${status.label}</span>
+                        ${order.fulfilment === 'delivery'
+                          ? html`<span class="tag">Dorëzim</span>`
+                          : html`<span class="tag">Marrje në dyqan</span>`}
+                      </h2>
+                      <div class="sub small muted mt-4">
+                        ${new Date(order.createdAt).toLocaleString('sq')} · ${order.name} · ${order.phone}
+                        ${order.branch ? html` · ${order.branch}` : ''}
+                      </div>
+                    </div>
+                    <div class="actions">
+                      <b>${money(order.subtotal)}</b>
+                    </div>
+                  </div>
+                  <div class="card-box-body">
+                    <table class="table">
+                      <tbody>
+                        ${order.lines.map(
+                          (line) => html`
+                            <tr>
+                              <td>${line.name} <span class="muted">× ${line.qty}</span></td>
+                              <td class="ta-right">${money(line.total)}</td>
+                            </tr>`
+                        )}
+                      </tbody>
+                    </table>
+
+                    ${order.fulfilment === 'delivery' && order.address
+                      ? html`<p class="small mt-10"><b>Adresa:</b> ${order.address}${order.city ? `, ${order.city}` : ''}</p>`
+                      : ''}
+                    ${order.note ? html`<p class="small muted mt-10"><b>Shënim:</b> ${order.note}</p>` : ''}
+
+                    <div class="row-mid mt-14" style="gap:8px;flex-wrap:wrap">
+                      <a class="btn btn-sm" href="tel:${String(order.phone || '').replace(/\s/g, '')}">Telefononi</a>
+                      ${['confirmed', 'ready', 'delivered', 'cancelled']
+                        .filter((next) => next !== order.status)
+                        .map(
+                          (next) => html`<form method="post" action="/admin/porosite/${order.id}/statusi">
+                            <input type="hidden" name="statusi" value="${next}">
+                            <button class="btn btn-sm btn-ghost" type="submit">${ORDER_STATUS[next].label}</button>
+                          </form>`
+                        )}
+                      <form method="post" action="/admin/porosite/${order.id}/fshi"
+                            onsubmit="return confirm('Të fshihet kjo porosi?')">
+                        <button class="btn btn-sm btn-ghost" type="submit">Fshi</button>
+                      </form>
+                    </div>
+
+                    ${Array.isArray(order.history) && order.history.length > 1
+                      ? html`<p class="tiny muted mt-10">
+                          Historiku: ${order.history.map((h) => `${ORDER_STATUS[h.status] ? ORDER_STATUS[h.status].label : h.status} (${new Date(h.at).toLocaleDateString('sq')})`).join(' → ')}
+                        </p>`
+                      : ''}
+                  </div>
+                </div>`;
+            })}
+          </div>`
+        : html`<div class="card-box"><div class="card-box-body">
+            <p class="muted">Nuk ka porosi në këtë filtër.</p>
+          </div></div>`}
+    `,
+  });
+}
+
+/**
+ * What the shop has told its customers.
+ *
+ * Every order email lands here whether or not SMTP is configured, so this page
+ * answers two questions the shop actually asks: "did they get it?" and "what
+ * exactly did it say?". The HTML is shown inside a sandboxed iframe rather than
+ * injected into this page — it is our own template, but "our own template" is
+ * how stored XSS usually starts.
+ */
+/* --------------------------------------------------------------- shifts */
+
+/** "2 orë 15 min" from milliseconds. */
+function dur(ms) {
+  const total = Math.max(0, Math.round(Number(ms) / 60000));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (!total) return '—';
+  return h ? `${h} orë ${m} min` : `${m} min`;
+}
+
+function hhmm(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function dayLabel(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString('sq', { day: '2-digit', month: 'short' });
+}
+
+/**
+ * The owner's view of every shift.
+ *
+ * This is the one screen where a worker's day is readable — which is exactly
+ * why it shows the shift, the stops, the two evidence photos and nothing else
+ * about the person. No continuous trail, no home address, no browsing. A shift
+ * is a work record, and a work record that starts to look like a life record is
+ * a liability rather than a feature.
+ */
+function shiftsPage({ user, stats, flash, shifts = [], filter = '', workers = [], requests = [] }) {
+  const shown = shifts.filter((s) => (filter ? s.userId === filter : true));
+  const live = shifts.filter((s) => s.status === 'on-duty');
+
+  const totals = shown.reduce(
+    (acc, s) => {
+      const sum = s.summary || {};
+      acc.onDuty += Number(sum.onDutyMs) || 0;
+      acc.deliveries += Number(sum.deliveries) || 0;
+      acc.pickups += Number(sum.pickups) || 0;
+      acc.stops += Number(sum.stops) || 0;
+      return acc;
+    },
+    { onDuty: 0, deliveries: 0, pickups: 0, stops: 0 }
+  );
+
+  const nameOf = (id) => {
+    const w = workers.find((x) => x.id === id);
+    return w ? w.displayName || w.username : id;
+  };
+
+  return adminLayout({
+    title: 'Turne',
+    active: 'shifts',
+    user,
+    stats,
+    flash,
+    wide: true,
+    body: html`
+      <div class="card-box">
+        <div class="card-box-head">
+          <div>
+            <h2>Kush është në detyrë</h2>
+            <div class="sub small muted mt-4">
+              Vendndodhja regjistrohet vetëm ndërsa punëtori është në detyrë dhe faqja e tij është e hapur.
+            </div>
+          </div>
+        </div>
+        <div class="card-box-body">
+          ${live.length
+            ? html`<div class="chip-row">
+                ${live.map(
+                  (s) => html`<span class="chip chip-active">
+                    ${nameOf(s.userId)} · që nga ${hhmm(s.startedAt)}
+                  </span>`
+                )}
+              </div>`
+            : html`<p class="muted small">Askush nuk është në detyrë tani.</p>`}
+
+          <div class="chip-row mt-10">
+            <a class="chip ${filter ? '' : 'chip-active'}" href="/admin/turne">Të gjithë</a>
+            ${workers.map(
+              (w) => html`<a class="chip ${filter === w.id ? 'chip-active' : ''}"
+                href="/admin/turne?punetori=${w.id}">${w.displayName || w.username}</a>`
+            )}
+          </div>
+
+          <div class="stat-row">
+            <div class="stat"><b>${dur(totals.onDuty)}</b><span>në detyrë</span></div>
+            <div class="stat"><b>${totals.stops}</b><span>ndalesa</span></div>
+            <div class="stat"><b>${totals.pickups}</b><span>marrje</span></div>
+            <div class="stat"><b>${totals.deliveries}</b><span>dorëzime</span></div>
+          </div>
+        </div>
+      </div>
+
+      ${requests.length
+        ? html`<div class="card-box">
+            <div class="card-box-head">
+              <div>
+                <h2>Kërkesa për qasje <span class="pill">${requests.length}</span></h2>
+                <div class="sub small muted mt-4">
+                  Këto njerëz kërkojnë llogari pune. Asnjë llogari nuk krijohet vetë —
+                  ju e krijoni këtu, dhe email-i lidhet me hyrjen me Google.
+                </div>
+              </div>
+            </div>
+            <div class="card-box-body">
+              ${requests.map(
+                (r) => html`
+                  <div class="request-row">
+                    <div>
+                      <b>${r.name}</b>
+                      <span class="tag">${r.role === 'admin' ? 'Administrator' : 'Dorëzues'}</span>
+                      <div class="small muted mt-4">
+                        ${r.phone}${r.email ? ` · ${r.email}` : ''} · ${new Date(r.createdAt).toLocaleString('sq')}
+                      </div>
+                      ${r.note ? html`<p class="small mt-4">${r.note}</p>` : ''}
+                    </div>
+                    <div class="actions">
+                      <form method="post" action="/admin/turne/kerkesa/${r.id}/prano">
+                        <input type="hidden" name="_csrf" value="${user.__csrf}">
+                        <button class="btn btn-sm" type="submit">Krijo llogarinë</button>
+                      </form>
+                      <form method="post" action="/admin/turne/kerkesa/${r.id}/refuzo">
+                        <input type="hidden" name="_csrf" value="${user.__csrf}">
+                        <button class="btn btn-sm btn-ghost" type="submit">Refuzo</button>
+                      </form>
+                    </div>
+                  </div>`
+              )}
+            </div>
+          </div>`
+        : ''}
+
+      ${shown.length
+        ? html`<div class="stack-14">
+            ${shown.map((s) => {
+              const sum = s.summary || {};
+              const stops = Array.isArray(s.stops) ? s.stops : [];
+              const deliveries = Array.isArray(s.deliveries) ? s.deliveries : [];
+              return html`
+                <div class="card-box">
+                  <div class="card-box-head">
+                    <div>
+                      <h2>
+                        ${nameOf(s.userId)}
+                        ${s.status === 'on-duty'
+                          ? html`<span class="tag tag-ok">në detyrë</span>`
+                          : html`<span class="tag">përfunduar</span>`}
+                        ${s.purgedAt ? html`<span class="tag tag-warn">e arkivuar</span>` : ''}
+                      </h2>
+                      <div class="sub small muted mt-4">
+                        ${dayLabel(s.startedAt)} · ${hhmm(s.startedAt)} – ${hhmm(s.endedAt) || 'tani'}
+                        · ${dur(s.status === 'on-duty' ? Date.now() - new Date(s.startedAt) : sum.onDutyMs)}
+                      </div>
+                    </div>
+                    <div class="actions">
+                      ${s.status !== 'on-duty'
+                        ? html`<form method="post" action="/admin/turne/${s.id}/harro"
+                                onsubmit="return confirm('Të fshihen pozicionet e këtij ndërrimi? Përmbledhja mbetet.')">
+                            <input type="hidden" name="_csrf" value="${user.__csrf}">
+                            <button class="btn btn-sm btn-ghost" type="submit">Fshi pozicionet</button>
+                          </form>`
+                        : ''}
+                    </div>
+                  </div>
+
+                  <div class="card-box-body">
+                    <div class="stat-row">
+                      <div class="stat"><b>${sum.stops ?? stops.length}</b><span>ndalesa</span></div>
+                      <div class="stat"><b>${sum.pickups ?? 0}</b><span>marrje</span></div>
+                      <div class="stat"><b>${sum.deliveries ?? deliveries.length}</b><span>dorëzime</span></div>
+                      <div class="stat"><b>${dur(sum.longestStopMs)}</b><span>ndalesa më e gjatë</span></div>
+                      <div class="stat"><b>${((sum.distanceM || 0) / 1000).toFixed(1)} km</b><span>distanca</span></div>
+                    </div>
+
+                    ${stops.length
+                      ? html`<table class="duty-table mt-14">
+                          <tr><th>Ora</th><th>Lloji</th><th>Ku</th><th>Qëndrimi</th></tr>
+                          ${stops.map(
+                            (st) => html`<tr>
+                              <td class="mono">${hhmm(st.arrivedAt)}</td>
+                              <td>${st.kind}</td>
+                              <td>${st.label || '—'}</td>
+                              <td>${st.leftAt ? dur(st.dwellMs) : html`<span class="tag tag-brand">ende</span>`}</td>
+                            </tr>`
+                          )}
+                        </table>`
+                      : html`<p class="muted small mt-10">Nuk ka ndalesa të regjistruara.</p>`}
+
+                    ${deliveries.length
+                      ? html`<h3 class="mt-16">Foto dëshmi</h3>
+                        <div class="proof-row">
+                          ${deliveries.map(
+                            (d) => html`<figure class="proof">
+                              <img src="/uploads/${d.photo}" alt="Foto e dorëzimit" loading="lazy">
+                              <figcaption>
+                                ${d.orderId}<br>
+                                ${hhmm(d.at)} · ${Number(d.lat).toFixed(4)}, ${Number(d.lng).toFixed(4)}
+                                ${d.acc ? html`<br><span class="muted">±${d.acc} m</span>` : ''}
+                              </figcaption>
+                            </figure>`
+                          )}
+                        </div>`
+                      : ''}
+                  </div>
+                </div>`;
+            })}
+          </div>`
+        : html`<div class="card-box"><div class="card-box-body">
+            <p class="muted">Nuk ka turne të regjistruara ende.</p>
+          </div></div>`}
+    `,
+  });
+}
+
+function outboxPage({ user, stats, messages, flash, configured, diagnostic, testResult, fromWarning }) {
+  const STATUS = {
+    sent: { label: 'Dërguar', cls: 'tag-ok' },
+    logged: { label: 'Regjistruar (pa SMTP)', cls: 'tag-brand' },
+    failed: { label: 'Dështoi', cls: 'tag-err' },
+    queued: { label: 'Në radhë', cls: '' },
+  };
+
+  return adminLayout({
+    title: 'Email-et',
+    active: 'outbox',
+    user,
+    stats,
+    flash,
+    body: html`
+      ${configured
+        ? ''
+        : html`<div class="alert alert-info">
+            SMTP nuk është konfiguruar, kështu që email-et regjistrohen këtu por nuk dërgohen.
+            Vendosni SMTP_HOST, SMTP_USER dhe SMTP_PASS në .env për t’i dërguar vërtet.
+            Udhëzuesi: <code>docs/EMAIL-SETUP.md</code>
+          </div>`}
+
+      ${fromWarning
+        ? html`<div class="alert alert-warn">
+            <b>Adresa e dërguesit.</b> ${fromWarning}
+          </div>`
+        : ''}
+
+      <div class="card-box">
+        <div class="card-box-head">
+          <div>
+            <h2>Lidhja me serverin e emailit</h2>
+            <div class="sub small muted mt-4">
+              Kontrollohet pa dërguar asnjë mesazh. Fjalëkalimi nuk shfaqet kurrë.
+            </div>
+          </div>
+        </div>
+        <div class="card-box-body">
+          ${diagnostic
+            ? html`<p class="small">
+                ${diagnostic.ok
+                  ? html`<span class="tag tag-ok">Lidhur</span>`
+                  : html`<span class="tag tag-err">Nuk lidhet</span>`}
+                <span class="muted">
+                  ${diagnostic.host ? ` ${diagnostic.host}:${diagnostic.port}` : ''}
+                  ${diagnostic.user ? ` · ${diagnostic.user}` : ''}
+                  ${diagnostic.message ? ` · ${diagnostic.message}` : ''}
+                  ${diagnostic.code ? ` (${diagnostic.code})` : ''}
+                </span>
+              </p>`
+            : html`<p class="muted small">Nuk është kontrolluar ende.</p>`}
+          ${testResult
+            ? html`<p class="small mt-8">
+                Testi: ${testResult.ok
+                  ? html`<span class="tag tag-ok">pranuar</span>`
+                  : html`<span class="tag tag-err">dështoi</span>`}
+                ${testResult.error ? html` <span class="muted">${testResult.error}</span>` : ''}
+                ${testResult.logged ? html` <span class="muted">(u regjistrua, SMTP mungon)</span>` : ''}
+              </p>`
+            : ''}
+          <div class="actions mt-10">
+            <form method="post" action="/admin/email/kontrollo">
+              <input type="hidden" name="_csrf" value="${user.__csrf}">
+              <button class="btn btn-sm btn-ghost" type="submit">Kontrollo lidhjen</button>
+            </form>
+            <form method="post" action="/admin/email/testo">
+              <input type="hidden" name="_csrf" value="${user.__csrf}">
+              <button class="btn btn-sm" type="submit">Dërgo një test</button>
+            </form>
+          </div>
+          <p class="hint mt-10">
+            Testi shkon vetëm në adresën e dyqanit (MAIL_ORDERS_TO), kurrë te një klient.
+          </p>
+        </div>
+      </div>
+
+      ${messages.length
+        ? html`<div class="stack-14">
+            ${messages.map(
+              (entry) => html`
+                <div class="card-box">
+                  <div class="card-box-head">
+                    <div>
+                      <h2>
+                        ${entry.kind === 'order-placed'
+                          ? 'Porosi e pranuar'
+                          : entry.kind === 'order-confirmed'
+                          ? 'Porosi e verifikuar'
+                          : entry.kind === 'order-delivered'
+                          ? 'Porosi e dorëzuar (me faturë)'
+                          : entry.kind === 'order-shop'
+                          ? 'Njoftim për dyqanin'
+                          : entry.kind === 'password-reset'
+                          ? 'Rivendosje fjalëkalimi'
+                          : entry.kind || 'Email'}
+                        <span class="tag ${(STATUS[entry.status] || {}).cls || ''}">
+                          ${(STATUS[entry.status] || {}).label || entry.status}
+                        </span>
+                        <span class="tag">${entry.locale === 'de' ? 'DE' : entry.locale === 'en' ? 'EN' : 'SQ'}</span>
+                      </h2>
+                      <div class="sub small muted mt-4">
+                        ${new Date(entry.at).toLocaleString('sq')} · ${entry.to} · ${entry.subject}
+                      </div>
+                    </div>
+                  </div>
+                  ${entry.error
+                    ? html`<div class="card-box-body"><p class="small" style="color:#b91c1c">${entry.error}</p></div>`
+                    : ''}
+                  <div class="card-box-body">
+                    <details>
+                      <summary class="small">Shiko email-in</summary>
+                      <iframe class="outbox-preview" sandbox="" title="Email" srcdoc="${entry.html || ''}"></iframe>
+                    </details>
+                  </div>
+                </div>`
+            )}
+          </div>`
+        : html`<div class="card-box"><div class="card-box-body">
+            <p class="muted">Nuk është dërguar asnjë email ende. Email-et shfaqen këtu sapo të bëhet një porosi.</p>
+          </div></div>`}
+    `,
+  });
+}
+
 function messagesPage({ user, stats, messages, flash, localeFilter = '' }) {
   const counts = { sq: 0, en: 0, de: 0 };
   for (const m of messages) {
@@ -984,6 +1747,21 @@ function settingsPage({ user, stats, settings, flash, missing = [] }) {
                       <input class="input" id="loc-${i}-hours" name="locations[${i}][hours]"
                              value="${loc.hours}" maxlength="120" placeholder="06:00–23:00, çdo ditë">
                     </div>
+                    <div class="field-row">
+                      <div class="field">
+                        <label for="loc-${i}-lat">Gjerësia (opsionale)</label>
+                        <input class="input" id="loc-${i}-lat" name="locations[${i}][lat]"
+                               value="${loc.lat === null || loc.lat === undefined ? '' : loc.lat}"
+                               inputmode="decimal" placeholder="42.6305">
+                      </div>
+                      <div class="field">
+                        <label for="loc-${i}-lng">Gjatësia (opsionale)</label>
+                        <input class="input" id="loc-${i}-lng" name="locations[${i}][lng]"
+                               value="${loc.lng === null || loc.lng === undefined ? '' : loc.lng}"
+                               inputmode="decimal" placeholder="20.8939">
+                        <span class="hint">Nevojiten vetëm për ndihmësin e degës më të afërt.</span>
+                      </div>
+                    </div>
                   </fieldset>
                 `
               )}
@@ -1013,6 +1791,18 @@ function settingsPage({ user, stats, settings, flash, missing = [] }) {
                       <input class="input" id="loc-new-hours" name="locations[${locations.length}][hours]"
                              maxlength="120" placeholder="06:00–23:00, çdo ditë">
                     </div>
+                    <div class="field-row">
+                      <div class="field">
+                        <label for="loc-new-lat">Gjerësia (opsionale)</label>
+                        <input class="input" id="loc-new-lat" name="locations[${locations.length}][lat]"
+                               inputmode="decimal" placeholder="42.6305">
+                      </div>
+                      <div class="field">
+                        <label for="loc-new-lng">Gjatësia (opsionale)</label>
+                        <input class="input" id="loc-new-lng" name="locations[${locations.length}][lng]"
+                               inputmode="decimal" placeholder="20.8939">
+                      </div>
+                    </div>
                   </fieldset>
                 `
                 : ''}
@@ -1020,6 +1810,30 @@ function settingsPage({ user, stats, settings, flash, missing = [] }) {
           </div>
 
           <div class="form-sticky">
+            <div class="card-box">
+              <div class="card-box-head"><h2>Vizitorët</h2></div>
+              <div class="card-box-body">
+                <label class="checkbox mb-10">
+                  <input type="checkbox" name="cookieNotice" value="1"
+                         ${raw(settings.cookieNotice !== false ? 'checked' : '')}>
+                  <span>
+                    <b>Shfaq njoftimin për cookies</b><br>
+                    <span class="hint">Një shirit i vogël që shpjegon se çfarë ruajmë dhe lejon
+                    vetëm atë që është e nevojshme. Pa kuti të fshehta e pa kërkesa për leje.</span>
+                  </span>
+                </label>
+                <label class="checkbox">
+                  <input type="checkbox" name="branchHelper" value="1"
+                         ${raw(settings.branchHelper ? 'checked' : '')}>
+                  <span>
+                    <b>Ndihmësi i degës më të afërt</b><br>
+                    <span class="hint">Një buton në kontakt që tregon degën më të afërt.
+                    Ai e kërkon lejen e vendndodhjes vetëm kur e shtypni, dhe nuk bllokon
+                    asnjë porosi nëse nuk pranohet.</span>
+                  </span>
+                </label>
+              </div>
+            </div>
             <div class="card-box">
               <div class="card-box-head"><h2>Rreth nesh</h2></div>
               <div class="card-box-body">
@@ -1139,7 +1953,12 @@ module.exports = {
   productsList,
   productForm,
   categoriesPage,
+  ordersPage,
+  verifyPage,
+  securityPage,
   messagesPage,
+  outboxPage,
+  shiftsPage,
   settingsPage,
   accountPage,
   errorPage,

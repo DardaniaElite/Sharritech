@@ -14,8 +14,10 @@ const ratelimit = require('../ratelimit');
 const { asyncHandler } = require('../errors');
 const { validate, schemas } = require('../validation');
 const pages = require('../views/pages');
+const cartViews = require('../views/cart');
 const { layout } = require('../views/layout');
 const { normalizeLocale, DEFAULT_LOCALE } = require('../i18n');
+const logger = require('../logger');
 
 const router = express.Router();
 
@@ -102,6 +104,23 @@ function originFor(req) {
   return config.publicUrl || `${req.protocol}://${req.get('host')}`;
 }
 
+/**
+ * The signed-in shopper, or null.
+ *
+ * Read from the shopper cookie only. It is deliberately not part of
+ * pageContext(): that is shared with the static export and with admin pages,
+ * and only a storefront page needs to know who is shopping.
+ */
+function shopperFor(req) {
+  try {
+    const customers = require('../store/customers');
+    const found = customers.customerFromToken(req.cookies?.[customers.CUSTOMER_COOKIE]);
+    return found ? customers.publicCustomer(found.customer) : null;
+  } catch {
+    return null;
+  }
+}
+
 function sendPage(req, res, { status = 200, ...ctx }) {
   const { locale, settings, categories, user, title, description, body, jsonLd, noIndex } =
     pageContext(req, {}, res);
@@ -111,6 +130,7 @@ function sendPage(req, res, { status = 200, ...ctx }) {
       settings: { ...settings, __origin: originFor(req) },
       categories,
       user,
+      shopper: shopperFor(req),
       title: ctx.title ?? title,
       description,
       body: ctx.body ?? body,
@@ -312,7 +332,10 @@ router.get('/produkt/:slug', (req, res) => {
     body: pages
       .productDetail({
         locale: ctx.locale,
-        settings: ctx.settings,
+        /* The share menu needs an absolute address to send. `ctx.settings` only
+           ever carries __origin as far as layout(), so resolve it here, from the
+           same helper the canonical URL uses. */
+        settings: { ...ctx.settings, __origin: originFor(req) },
         product,
         related,
         categories: ctx.categories,
@@ -343,6 +366,251 @@ router.get('/produkt/:slug', (req, res) => {
           : undefined,
       category: product.categoryName || undefined,
     },
+  });
+});
+
+/* ----------------------------------------------------------- cart, orders */
+
+/**
+ * Live prices for the ids in a cart.
+ *
+ * The cart page cannot render prices on the server: the cart only exists in the
+ * visitor's browser. So the page asks for the ids it holds and gets back the
+ * catalogue's own numbers. A cart line whose product has since been deleted or
+ * hidden simply does not come back, and the page drops it.
+ *
+ * POST is not needed and nothing is written here, but it is behind the same
+ * per-IP budget as search because it reads the catalogue.
+ */
+router.get('/api/shporta', ratelimit.searchLimiter(), (req, res) => {
+  const ids = String(req.query.ids || '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean)
+    .slice(0, 40);
+
+  const store = db.read();
+  const products = ids
+    .map((id) => store.products.find((p) => p.id === id))
+    .filter((p) => p && !p.hidden)
+    .map((p) => ({
+      id: p.id,
+      slug: p.slug,
+      name: p.name,
+      brand: p.brand || '',
+      price: Number(p.price) || 0,
+      image: (p.images || [])[0] || '',
+      stock: p.stock || 'in',
+    }));
+
+  /* Prices are per visitor only in the sense that a catalogue edit changes
+     them; a short private cache avoids a request per keystroke without ever
+     serving a stale price to someone else's checkout. */
+  res.set('Cache-Control', 'private, max-age=30');
+  res.json({ products });
+});
+
+router.get('/shporta', (req, res) => {
+  const ctx = pageContext(req);
+  sendPage(req, res, {
+    title: 'Shporta',
+    description: ctx.settings.tagline,
+    noIndex: true,
+    body: cartViews.cart({ locale: ctx.locale }).toString(),
+  });
+});
+
+/**
+ * Saved items.
+ *
+ * No session, no account, no server-side list: the page is a shell that site.js
+ * fills from this browser's own storage. Kept out of search results because it is
+ * empty for everyone arriving from one, and an empty page in an index is a bad
+ * first impression.
+ */
+router.get('/te-preferuar', (req, res) => {
+  const ctx = pageContext(req);
+  const title = { sq: 'Të preferuarat', en: 'Saved items', de: 'Merkliste' }[ctx.locale] || 'Të preferuarat';
+  sendPage(req, res, {
+    title,
+    description: ctx.settings.tagline,
+    noIndex: true,
+    body: pages.wishlist({ locale: ctx.locale }).toString(),
+  });
+});
+
+router.get('/krahaso', (req, res) => {
+  const ctx = pageContext(req);
+  const title = { sq: 'Krahaso produktet', en: 'Compare products', de: 'Produkte vergleichen' }[ctx.locale] || 'Krahaso produktet';
+  sendPage(req, res, {
+    title,
+    description: ctx.settings.tagline,
+    noIndex: true,
+    body: pages.compare({ locale: ctx.locale }).toString(),
+  });
+});
+
+router.get('/porosit', (req, res) => {
+  const ctx = pageContext(req);
+  const shopper = shopperFor(req);
+
+  /* An order needs an account.
+     Not to be obstructive — the cart survives the trip — but because the four
+     emails that follow (received, confirmed, shipped, receipt) have nowhere to
+     go without one, and an order history that lives only in one browser tab is
+     not a history. The visitor is sent to sign in and comes straight back.
+
+     The static export is the one exception: there is no server to sign in to,
+     and the build needs this page to exist because the cart links to it. It
+     sets STATIC_EXPORT itself; nothing in a running shop ever does. */
+  const exporting = process.env.STATIC_EXPORT === '1';
+  if (!shopper && !exporting) {
+    const next = `/porosit${ctx.locale === 'sq' ? '' : `?lang=${ctx.locale}`}`;
+    return res.redirect(303, `/llogaria/hyr?next=${encodeURIComponent(next)}${
+      ctx.locale === 'sq' ? '' : `&lang=${ctx.locale}`
+    }`);
+  }
+
+  const branches = (Array.isArray(ctx.settings.locations) ? ctx.settings.locations : [])
+    .filter((loc) => loc && loc.name);
+  sendPage(req, res, {
+    title: 'Porosit',
+    description: ctx.settings.tagline,
+    noIndex: true,
+    body: cartViews
+      .checkout({ locale: ctx.locale, branches, shopper })
+      .toString(),
+  });
+});
+
+/**
+ * Place an order.
+ *
+ * What arrives is product ids and quantities. The prices are looked up again
+ * here, so a visitor editing the form cannot change what an item costs.
+ *
+ * Nothing about the visitor's location, IP or device is used to accept or
+ * refuse this order. That is deliberate: the shop serves ordinary people on
+ * mobile connections, and a wrong geo-IP guess would refuse a real customer
+ * while costing a determined abuser nothing. The IP is stored for the shop
+ * owner to look at if something turns out to be fraudulent after the fact.
+ */
+/**
+ * The two emails an order placement produces.
+ *
+ * The customer's copy is in their own language, from the order record: the shop
+ * may be looking at the panel in Albanian while the customer ordered in German.
+ * The shop's copy always goes to the shop's own inbox, so a mistyped customer
+ * address cannot make a sale invisible.
+ */
+function notifyOrderPlaced(order, settings) {
+  try {
+    const mail = require('../mail');
+    const templates = require('../mail/templates');
+
+    if (order.email) {
+      mail.sendLater(
+        templates.build('placed', order, {
+          phone: settings.phone,
+          email: settings.email,
+          deliveryNote: settings.deliveryNote,
+        })
+      );
+    }
+
+    const shopInbox = config.mail.ordersTo || settings.email;
+    if (shopInbox) {
+      mail.sendLater(templates.shopMessage(order, { ...settings, orderInbox: shopInbox }));
+    }
+  } catch (error) {
+    /* An email that cannot even be built must not undo an order. */
+    logger.error({ message: error.message }, 'order: notification failed');
+  }
+}
+
+router.post('/porosit', ratelimit.orderLimiter(), async (req, res, next) => {
+  try {
+    const ctx = pageContext(req);
+
+    /* The cart is posted as JSON in a hidden field. A malformed body is a
+       client bug, not a server error, so it becomes a form error. */
+    let lines = [];
+    try {
+      lines = JSON.parse(String(req.body.lines || '[]'));
+    } catch {
+      lines = [];
+    }
+
+    const shopper = shopperFor(req);
+    if (!shopper) {
+      return res.redirect(303, `/llogaria/hyr?next=${encodeURIComponent('/porosit')}`);
+    }
+
+    const result = await store.createOrder(
+      {
+        customerId: shopper.id,
+        name: req.body.name,
+        phone: req.body.phone,
+        email: req.body.email,
+        fulfilment: req.body.fulfilment,
+        address: req.body.address,
+        city: req.body.city,
+        note: req.body.note,
+        branch: req.body.branch,
+        locale: ctx.locale,
+        lines,
+        location: null,
+      },
+      { ip: req.ip }
+    );
+
+    if (!result.ok) {
+      return sendPage(req, res, {
+        status: 400,
+        title: 'Porosit',
+        description: ctx.settings.tagline,
+        noIndex: true,
+        body: cartViews
+          .checkout({
+            locale: ctx.locale,
+            branches: (Array.isArray(ctx.settings.locations) ? ctx.settings.locations : []).filter(
+              (loc) => loc && loc.name
+            ),
+            error: result.error,
+          })
+          .toString(),
+      });
+    }
+
+    /* The order exists. Tell the customer it arrived, and tell the shop it
+       arrived, before redirecting — both are fire-and-forget, so a slow mail
+       server delays neither the redirect nor the receipt on the page. */
+    notifyOrderPlaced(result.order, ctx.settings);
+
+    /* Redirect after POST so a refresh does not place a second order. The order
+       id is the confirmation token: it is random and only the buyer sees it. */
+    return res.redirect(303, `/porosit/konfirmuar/${encodeURIComponent(result.order.id)}`);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/porosit/konfirmuar/:id', (req, res) => {
+  const ctx = pageContext(req);
+  const order = store.getOrder(req.params.id);
+  if (!order) {
+    return sendPage(req, res, {
+      status: 404,
+      title: '404',
+      noIndex: true,
+      body: pages.notFound({ locale: ctx.locale, categories: ctx.categories }).toString(),
+    });
+  }
+  sendPage(req, res, {
+    title: 'Porosia u regjistrua',
+    description: ctx.settings.tagline,
+    noIndex: true,
+    body: cartViews.orderPlaced({ locale: ctx.locale, order }).toString(),
   });
 });
 

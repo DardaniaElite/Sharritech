@@ -86,4 +86,62 @@ function uploadImages(html) {
   return [...html.matchAll(/<img[^>]+src="(\/uploads\/[^"]+)"/g)].map((m) => m[1]);
 }
 
-module.exports = { makeSandbox, Client, csrfFrom, uploadImages };
+/**
+ * The first device cookie seen by this test process.
+ *
+ * A brand-new browser cannot sign itself in — that is the allowlist working.
+ * The first one is let through, and it is the browser an owner would approve
+ * every later device from. Tests share it here rather than re-implementing the
+ * approval dance in each file; `tests/auth.test.js` covers the challenge
+ * itself, including every case where it has to refuse.
+ */
+const trustedDevices = new Map();
+
+/** Remember the first device cookie a client gets, keyed by test app. */
+function rememberDevice(base, client) {
+  const device = client.cookies.get('sharritech_dev');
+  if (device && !trustedDevices.has(base)) trustedDevices.set(base, device);
+}
+
+/** A client carrying the remembered device, i.e. the owner's own browser. */
+function ownerClient(base) {
+  const client = new Client(base);
+  const device = trustedDevices.get(base);
+  if (device) client.cookies.set('sharritech_dev', device);
+  return client;
+}
+
+/**
+ * Sign in, and if this browser is waiting for approval, ask the owner's
+ * remembered browser to approve it and then collect the result.
+ */
+async function signIn(client, { username = 'admin', password = 'TestAdmin12345' } = {}) {
+  rememberDevice(client.base, client);
+  const device = trustedDevices.get(client.base);
+  if (device && !client.cookies.has('sharritech_dev')) {
+    client.cookies.set('sharritech_dev', device);
+  }
+
+  const page = await client.get('/admin/login');
+  const res = await client.post('/admin/login', {
+    _csrf: csrfFrom(page.text),
+    username,
+    password,
+  });
+  rememberDevice(client.base, client);
+
+  if (res.status !== 303 || !/verifikim/.test(res.location || '')) return res;
+
+  const waiting = client.cookies.get('sharritech_chl');
+  const owner = ownerClient(client.base);
+  if (!waiting || !owner.cookies.has('sharritech_dev')) return res;
+
+  const ownerPage = await owner.get('/admin/siguria');
+  if (!ownerPage.text.includes('/siguria/pritje/')) return res;
+  await owner.post(`/admin/siguria/pritje/${waiting}`, { _csrf: csrfFrom(ownerPage.text) });
+
+  const challenge = await client.get('/admin/verifikim');
+  return client.post('/admin/verifikim', { _csrf: csrfFrom(challenge.text) });
+}
+
+module.exports = { makeSandbox, Client, csrfFrom, uploadImages, signIn, ownerClient, rememberDevice };

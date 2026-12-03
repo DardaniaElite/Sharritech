@@ -102,6 +102,22 @@ function formLimiter() {
   });
 }
 
+/**
+ * Placing an order.
+ *
+ * Tighter than the contact form on purpose: a real customer orders once, maybe
+ * twice, while a script would place hundreds. Ten an hour leaves room for a
+ * household ordering from the same connection without letting a flood through.
+ */
+function orderLimiter() {
+  return makeLimiter({
+    windowMs: config.rateLimit.windowMs,
+    max: config.rateLimit.order,
+    message: 'Keni bërë shumë porosi në pak kohë. Telefononi për ndihmë.',
+    keyPrefix: 'order',
+  });
+}
+
 /** Search runs a full scan of the catalogue, so it gets its own budget. */
 function searchLimiter() {
   return makeLimiter({
@@ -117,6 +133,7 @@ module.exports = {
   makeLimiter,
   generalLimiter,
   loginLimiter,
+  orderLimiter,
   formLimiter,
   searchLimiter,
 };

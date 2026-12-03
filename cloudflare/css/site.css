@@ -4,17 +4,42 @@
    ========================================================================= */
 
 :root {
-  /* Brand */
-  --brand-50:  #eef4ff;
-  --brand-100: #dbe7ff;
-  --brand-200: #bcd2ff;
-  --brand-300: #8fb4ff;
-  --brand-400: #5b8cf8;
-  --brand-500: #3566e8;
-  --brand-600: #234fd0;
-  --brand-700: #1b3da6;
-  --brand-800: #173380;
-  --brand-900: #12275f;
+  /*
+   * Brand scale.
+   *
+   * Shifted from the old #3566e8 (hue 224, a generic "startup blue") to a
+   * technology cyan-blue at hue 207. Same darkness, so every existing contrast
+   * pairing still passes — white on --brand-600 is 5.1:1 — but the family now
+   * has a direction instead of being merely blue.
+   *
+   * Full table with RGB/HSL and verified contrast: brand/README.md
+   */
+  --brand-50:  #eef6fd;
+  --brand-100: #d6eafb;
+  --brand-200: #b0d7f6;
+  --brand-300: #79bced;
+  --brand-400: #3f9ce0;
+  --brand-500: #1780ce;
+  --brand-600: #0d6ecb;
+  --brand-700: #0b5aa6;
+  --brand-800: #0c4a84;
+  --brand-900: #0d3d6b;
+
+  /*
+   * Logo colours.
+   *
+   * --mark-accent is the deeper cyan used in the identity artifacts (the logo
+   * files, the social avatar, the presentation): 4.63:1 on white, which clears AA
+   * for the crossbar as a graphic element. --mark-accent-dark is the bright
+   * sibling used on midnight, at 8.27:1.
+   *
+   * The ridge is drawn in --ink-900, the same near-black the body text uses, so
+   * the logo never introduces a colour the rest of the page does not already
+   * have.
+   */
+  --mark-ink: #0b1120;
+  --mark-accent: #0a7ea4;
+  --mark-accent-dark: #38b6df;
 
   /* Neutral (cool, high contrast) */
   --ink-950: #0b1120;
@@ -141,6 +166,27 @@ p { text-wrap: pretty; }
 .tiny { font-size: 0.78rem; }
 .mono { font-variant-numeric: tabular-nums; }
 
+/* --------------------------------------------------------------- announce */
+/* One quiet line above the header. Dark rather than branded: it is information,
+   not an advert, and it should not compete with the logo for attention. */
+.announce {
+  background: var(--ink-900, #0f172a);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 0.79rem;
+}
+.announce-inner {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
+  gap: 4px 14px; min-height: 34px; padding: 6px 0;
+}
+.announce-item { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.announce-item svg { opacity: 0.72; flex-shrink: 0; }
+.announce-link { color: #fff; font-weight: 600; }
+.announce-link:hover { text-decoration: underline; }
+.announce-sep {
+  width: 3px; height: 3px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.32);
+}
+
 /* --------------------------------------------------------------- header */
 .site-header {
   position: sticky; top: 0; z-index: 200;
@@ -194,6 +240,41 @@ p { text-wrap: pretty; }
   outline: none; width: 250px; background: #fff;
   border-color: var(--brand-300); box-shadow: var(--ring);
 }
+/* A visible way to submit. The old form had only a screen-reader button, so a
+   sighted visitor had to know that Enter searches. */
+.search-submit {
+  margin-left: 6px; padding: 8px 15px; border-radius: var(--r-full);
+  background: var(--brand-500); color: #fff; font-size: 0.84rem; font-weight: 650;
+  transition: background var(--dur) var(--ease);
+}
+.search-submit:hover { background: var(--brand-600); }
+
+/* ----------------------------------------------------------- category strip */
+.catstrip { border-top: 1px solid var(--line); background: rgba(255, 255, 255, 0.7); }
+.catstrip-inner {
+  display: flex; align-items: center; gap: 14px;
+  min-height: 44px; overflow: hidden;
+}
+.catstrip-all {
+  display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0;
+  padding: 7px 13px; border-radius: var(--r-full);
+  background: var(--brand-50); color: var(--brand-700, var(--brand-600));
+  font-size: 0.84rem; font-weight: 700; white-space: nowrap;
+  transition: background var(--dur) var(--ease);
+}
+.catstrip-all:hover { background: var(--brand-100, #dbe8ff); }
+.catstrip-links {
+  display: flex; align-items: center; gap: 2px;
+  overflow-x: auto; scrollbar-width: none; -ms-overflow-style: none;
+}
+.catstrip-links::-webkit-scrollbar { display: none; }
+.catstrip-links a {
+  padding: 6px 11px; border-radius: var(--r-sm);
+  font-size: 0.85rem; font-weight: 550; color: var(--ink-600);
+  white-space: nowrap; transition: all var(--dur) var(--ease);
+}
+.catstrip-links a:hover { background: var(--surface-2); color: var(--ink-900); }
+.catstrip-links a[aria-current='page'] { color: var(--brand-600); background: var(--brand-50); font-weight: 700; }
 
 .icon-btn {
   display: inline-grid; place-items: center;
@@ -232,7 +313,49 @@ p { text-wrap: pretty; }
   mask-image: radial-gradient(700px 380px at 50% 0%, #000 20%, transparent 78%);
   -webkit-mask-image: radial-gradient(700px 380px at 50% 0%, #000 20%, transparent 78%);
 }
-.hero-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: clamp(28px, 5vw, 64px); align-items: center; }
+/* The hero is a search window now, not a two-column pitch: one column, centred,
+   with the field as the largest thing on the page. */
+.hero-inner {
+  display: grid; justify-items: center; text-align: center;
+  gap: 0; max-width: 860px; margin: 0 auto;
+}
+.hero-inner h1 { max-width: 18ch; }
+
+.hero-search {
+  position: relative; display: flex; align-items: center; gap: 8px;
+  width: 100%; max-width: 640px; margin: 26px 0 0;
+  padding: 7px 7px 7px 18px;
+  background: #fff; border-radius: var(--r-full);
+  box-shadow: 0 18px 40px -18px rgba(3, 8, 22, 0.7);
+}
+.hero-search > svg { color: var(--ink-400); flex-shrink: 0; }
+.hero-search input {
+  flex: 1; min-width: 0; padding: 12px 0; border: 0; background: transparent;
+  font-size: 1rem; color: var(--ink-900);
+}
+.hero-search input:focus { outline: none; }
+.hero-search input::placeholder { color: var(--ink-400); }
+.hero-search-btn { flex-shrink: 0; padding: 12px 22px; border-radius: var(--r-full); }
+
+.hero-chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 16px; }
+.chip {
+  padding: 7px 14px; border-radius: var(--r-full);
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 0.82rem; font-weight: 600; color: #dbe6ff;
+  transition: all var(--dur) var(--ease);
+}
+.chip:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+
+.hero-products {
+  width: min(100%, 760px); height: auto; margin-top: clamp(22px, 4vw, 40px);
+  mix-blend-mode: normal;
+}
+
+.hero-trust {
+  display: flex; flex-wrap: wrap; gap: 10px 26px; justify-content: center;
+  margin-top: 22px; font-size: 0.83rem; color: #a9b8d4;
+}
+.hero-trust span { display: inline-flex; align-items: center; gap: 7px; }
 .kicker {
   display: inline-flex; align-items: center; gap: 8px;
   padding: 6px 14px 6px 10px; border-radius: var(--r-full);
@@ -297,6 +420,10 @@ p { text-wrap: pretty; }
 .btn-sm { padding: 7px 13px; font-size: 0.82rem; border-radius: var(--r-sm); min-height: 36px; }
 .btn-ghost { --btn-bg: transparent; --btn-fg: var(--ink-700); box-shadow: none; border-color: var(--line-strong); }
 .btn-ghost:hover { background: var(--surface-2); --btn-fg: var(--ink-900); box-shadow: var(--shadow-xs); }
+/* A third, low-stakes button: no border, no fill, so it reads as the smallest
+   choice in a row without being hidden or de-emphasised into unreadability. */
+.btn-quiet { --btn-bg: transparent; --btn-fg: var(--ink-700); border-color: transparent; box-shadow: none; }
+.btn-quiet:hover { background: var(--surface-2); --btn-fg: var(--ink-900); }
 .btn-light { --btn-bg: rgba(255, 255, 255, 0.1); --btn-fg: #fff; border-color: rgba(255, 255, 255, 0.2); box-shadow: none; }
 .btn-light:hover { --btn-bg: rgba(255, 255, 255, 0.18); }
 .btn-white { --btn-bg: #fff; --btn-fg: var(--ink-900); }
@@ -403,6 +530,38 @@ p { text-wrap: pretty; }
 .product-card .media .placeholder { color: var(--ink-300); }
 .product-card:hover { z-index: 2; }
 
+/* Cut-out photos.
+   Most product photos now have their white canvas removed (scripts/cutout-photos.js),
+   so there is no square plate to match: the item should sit on the card as if it
+   were standing there. Marking those images lets the two treatments coexist —
+   the white goods that are left keep their photo plate and still look right. */
+.product-card .media:has(img.is-cutout),
+.gallery-main:has(img.is-cutout),
+.thumb:has(img.is-cutout) { background: transparent; }
+
+.product-card .media img.is-cutout {
+  /* mix-blend-mode: multiply exists to hide a photo's white plate against the
+     card. With a real cutout there is no plate, and multiplying would tint the
+     product with whatever gradient sits underneath it. */
+  mix-blend-mode: normal;
+  /* A cut-out item gets no separator under it: the seam was drawn to close the
+     photo plate, and without the plate it reads as a line through the card. */
+  filter: drop-shadow(0 6px 10px rgba(17, 26, 46, 0.10));
+}
+.product-card .media:has(img.is-cutout) { border-bottom: 0; }
+.product-card .media:has(img.is-cutout)::before { opacity: 0; }
+
+/* The spotlight overlay is a white glow meant to light a photo plate. On a
+   transparent cutout it paints a pale disc behind the item, so it is skipped. */
+.product-card:hover .media:has(img.is-cutout)::after { opacity: 0; }
+
+.gallery-main img.is-cutout {
+  mix-blend-mode: normal;
+  transform: none;
+}
+.gallery-main:has(img.is-cutout) { border-color: transparent; }
+.thumb img.is-cutout { mix-blend-mode: normal; }
+
 .badges { position: absolute; top: 10px; left: 10px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
 .badge {
   display: inline-flex; align-items: center; gap: 5px;
@@ -507,6 +666,18 @@ p { text-wrap: pretty; }
   border: 1px dashed var(--line-strong); border-radius: var(--r-lg); background: var(--surface-2);
 }
 .empty-state svg { margin: 0 auto 12px; color: var(--ink-300); }
+
+/* --------------------------------------------------------- saved items page */
+[data-wish-empty][hidden] { display: none; }
+.wish-remove {
+  align-self: flex-start; margin-top: 4px; padding: 5px 10px;
+  border-radius: var(--r-sm); border: 1px solid var(--line);
+  font-size: 0.78rem; font-weight: 600; color: var(--ink-500);
+  transition: all var(--dur) var(--ease);
+}
+.wish-remove:hover { border-color: #f0c4d0; background: #fff5f8; color: #b02552; }
+.wish-card .media { cursor: pointer; }
+.wish-fallback { margin: 26px 0 40px; }
 .catalog-count {
   margin: 0 0 14px; font-size: 0.86rem; color: var(--ink-600);
 }
@@ -594,39 +765,216 @@ p { text-wrap: pretty; }
   transition: transform 520ms var(--ease);
 }
 .gallery-main .placeholder { color: var(--ink-300); }
-/* -------------------------------------------------------------- zoom lens
-   Hover changes the cursor only; the magnifier icon is the whole affordance.
-   The lens itself exists only after a click, so an idle product grid costs
-   nothing but a CSS rule. */
-.gallery-main img { cursor: zoom-in; }
-/* While zoomed the cursor is the thing you pan with, so it must stay visible
-   and look like a handle rather than a magnifier. */
-.gallery-main[data-zoom='on'] img,
-.gallery-main[data-zoom='on'] { cursor: move; }
+/* ------------------------------------------------------ admin security page */
+.recovery-grid {
+  display: grid; gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  margin-top: 12px;
+}
+.recovery-grid code {
+  padding: 10px 12px; border-radius: var(--r-sm);
+  background: var(--surface-2, #eef2f7); border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9rem; letter-spacing: 0.04em; text-align: center;
+}
+.steps { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 8px; font-size: 0.9rem; }
+.setup-key, .setup-url {
+  display: inline-block; padding: 6px 10px; margin-top: 4px;
+  background: var(--surface-2, #eef2f7); border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.86rem; word-break: break-all;
+}
+.auth-note {
+  display: grid; gap: 4px; padding: 12px;
+  border-radius: var(--r-md); background: var(--warn-50, #fff8e6);
+  border: 1px solid var(--warn-200, #f0d48a); margin-bottom: 12px;
+}
+.auth-details { margin-bottom: 12px; font-size: 0.86rem; }
+.auth-details summary { cursor: pointer; color: var(--ink-600); }
+.input-sm { padding: 6px 8px; font-size: 0.86rem; }
 
-.zoom-lens {
-  position: absolute; top: 0; left: 0;
-  overflow: hidden;
-  border-radius: 50%;
-  border: 2px solid #fff;
-  box-shadow: 0 10px 30px rgb(15 23 42 / 28%), 0 0 0 1px rgb(15 23 42 / 10%);
-  background: #fff;
-  pointer-events: none;   /* the cursor stays over the photo, not the lens */
-  z-index: 3;
-  will-change: transform; /* it moves on every frame while panning */
+/* ------------------------------------------------------------ cart & checkout
+   The cart page is a shell: the browser fills it from localStorage, so these
+   rules must handle an empty list, a full list, and the moment in between. */
+.cart-btn { position: relative; }
+.cart-count {
+  position: absolute; top: -2px; right: -2px;
+  min-width: 18px; height: 18px; padding: 0 4px;
+  display: grid; place-items: center;
+  border-radius: 999px;
+  background: var(--brand-600, #234fd0); color: #fff;
+  font-size: 0.66rem; font-weight: 700; line-height: 1;
 }
 
-/* The pane is the photo at 3x. Moving it with transform keeps the work on the
-   compositor: no layout, no repaint of a large image per pointer event. */
-.zoom-lens-pane {
-  position: absolute; top: 0; left: 0;
-  background-repeat: no-repeat;
-  background-size: 100% 100%;
+.cart-layout, .checkout-layout { display: grid; gap: 20px; align-items: start; }
+@media (min-width: 900px) {
+  .cart-layout { grid-template-columns: minmax(0, 1fr) 330px; }
+  .checkout-layout { grid-template-columns: minmax(0, 1fr) 330px; }
+}
+
+.cart-main { min-width: 0; }
+.cart-empty {
+  display: grid; justify-items: center; gap: 10px;
+  padding: 44px 20px; text-align: center; color: var(--ink-500);
+}
+
+.cart-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.cart-line {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) auto;
+  gap: 14px; align-items: center;
+  padding: 12px;
+  background: #fff; border: 1px solid var(--line); border-radius: var(--r-md);
+}
+.cart-line-media {
+  display: block; width: 88px; height: 88px;
+  border-radius: var(--r-sm); overflow: hidden; background: #fff;
+  border: 1px solid var(--line);
+}
+.cart-line-media img { width: 100%; height: 100%; object-fit: contain; }
+.cart-line-body { display: grid; gap: 4px; min-width: 0; }
+.cart-line-name { font-weight: 600; color: var(--ink-900); }
+.cart-line-side { display: grid; gap: 6px; justify-items: end; text-align: right; }
+
+.cart-qty {
+  display: inline-flex; align-items: center; gap: 0;
+  border: 1px solid var(--line); border-radius: 999px; overflow: hidden;
+  width: fit-content; margin-top: 4px;
+}
+.qty-btn {
+  width: 30px; height: 30px; border: 0; background: #fff;
+  font-size: 1rem; font-weight: 700; color: var(--ink-700); cursor: pointer;
+}
+.qty-btn:hover { background: var(--surface-2, #eef2f7); }
+.qty-value { min-width: 34px; text-align: center; font-weight: 700; font-size: 0.86rem; }
+
+.cart-remove {
+  border: 0; background: none; cursor: pointer;
+  color: var(--ink-400, #8a94a6); font-size: 1.15rem; line-height: 1;
+  padding: 2px 4px;
+}
+.cart-remove:hover { color: var(--danger-600, #c0392b); }
+
+.cart-summary, .checkout-summary { position: sticky; top: 90px; display: grid; gap: 12px; }
+.cart-totals { margin: 0; display: grid; gap: 8px; }
+.cart-totals > div { display: flex; justify-content: space-between; gap: 12px; }
+.cart-totals dt { color: var(--ink-500); }
+.cart-totals dd { margin: 0; font-weight: 600; }
+.cart-total-row { padding-top: 10px; border-top: 1px solid var(--line); }
+.cart-total-row dd { font-size: 1.15rem; }
+
+.cart-lines-compact { display: grid; gap: 8px; list-style: none; margin: 0 0 4px; padding: 0; }
+.cart-line-compact { display: flex; justify-content: space-between; gap: 10px; font-size: 0.86rem; }
+
+.field { display: grid; gap: 6px; margin-bottom: 14px; }
+.field > span:first-child { font-size: 0.82rem; font-weight: 600; color: var(--ink-700); }
+.field-hint { font-size: 0.74rem; color: var(--ink-500); }
+
+.fulfilment-choices { display: grid; gap: 10px; margin-bottom: 16px; }
+.choice {
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md);
+  cursor: pointer;
+}
+.choice:has(input:checked) { border-color: var(--brand-500, #234fd0); background: var(--brand-50, #eef4ff); }
+.choice input { margin-top: 3px; }
+.choice-body { display: grid; gap: 2px; }
+
+.order-placed { display: grid; gap: 12px; justify-items: start; padding: 30px; }
+.order-check {
+  display: grid; place-items: center;
+  width: 56px; height: 56px; border-radius: 50%;
+  background: var(--ok-50, #e7f7ec); color: var(--ok-600, #1e7d3f);
+}
+.order-number {
+  display: grid; gap: 2px;
+  padding: 10px 16px; border-radius: var(--r-md);
+  background: var(--surface-2, #eef2f7); font-size: 1.1rem;
+}
+.order-table { width: 100%; border-collapse: collapse; }
+.order-table td { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.order-table-total td { font-weight: 700; border-bottom: 0; }
+.ta-right { text-align: right; }
+
+@media (max-width: 560px) {
+  .cart-line { grid-template-columns: 64px minmax(0, 1fr); }
+  .cart-line-media { width: 64px; height: 64px; }
+  .cart-line-side { grid-column: 1 / -1; flex-direction: row; justify-items: stretch; }
+  .cart-line-side { display: flex; justify-content: space-between; align-items: center; }
+}
+
+/* ------------------------------------------------------------- map embed
+   A branch card carries a small map above its details. The aspect ratio is
+   fixed so the card does not jump while the map loads, and the iframe is
+   lazy-loaded: the contact page already ships photos, and making a phone fetch
+   a map before it has scrolled to it wastes the visitor's data. */
+.location-map-frame {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--surface-2, #eef2f7);
+  margin-bottom: 12px;
+}
+.location-map-frame iframe {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  border: 0;
+}
+
+/* ------------------------------------------------------------ image zoom
+   The photo goes full-bleed inside its own frame and is magnified about the
+   pointer. No circular magnifier: at the sizes this gallery renders, a 3x disc
+   is a peephole — you can inspect a hinge but never compare two corners
+   without dragging the disc around. Filling the frame with the detail is what
+   the large electronics retailers do and what actually answers "what does
+   this look like up close".
+
+   Two states, one mode:
+     - idle       the photo sits at 1x, the cursor is a magnifier
+     - zoomed     the photo is translated and scaled about its top-left corner;
+                  moving the pointer pans; Escape, the close button, or a
+                  second click leaves.
+   The frame keeps `overflow: hidden` and the image is moved with a transform,
+   so panning never touches layout. */
+.gallery-main img { cursor: zoom-in; }
+.gallery-main[data-zoom='on'] img,
+.gallery-main[data-zoom='on'] { cursor: crosshair; }
+
+/* Full-bleed while zoomed: the letterbox padding from the idle state would
+   clip the enlarged photo at its own edges and read as a bug. */
+.gallery-main[data-zoom='on'] {
+  touch-action: none;               /* a drag pans the photo, not the page */
+  padding: 0;
+  background: #fff;
+}
+.gallery-main[data-zoom='on'] img {
+  transition: none;                 /* panning must be 1:1, not animated */
+  mix-blend-mode: normal;           /* multiply turns to mud at 3x on white */
+  /* The transform origin is the top-left corner so the JavaScript can place
+     the visible sub-rectangle with two plain pixel offsets, which is easier to
+     get right than juggling percentages that change with the pan. */
+  transform-origin: 0 0;
+  transform: translate(var(--ox, 0px), var(--oy, 0px)) scale(var(--zoom-scale, 3));
   will-change: transform;
 }
 
-/* Panning the glass is a drag on a phone, so the page must not scroll instead. */
-.gallery-main[data-zoom='on'] { touch-action: none; }
+/* A zoomed photo is a mode, so it says so and offers the way out. */
+.zoom-close {
+  position: absolute; top: 10px; right: 10px;
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 94%);
+  color: var(--ink-700); font: inherit; font-size: 0.72rem; font-weight: 600;
+  cursor: pointer;
+  z-index: 4;
+}
+.zoom-close:hover { background: #fff; border-color: var(--ink-300); }
+.zoom-close[hidden] { display: none; }
 
 .zoom-hint {
   position: absolute; right: 12px; bottom: 12px;
@@ -639,9 +987,11 @@ p { text-wrap: pretty; }
   z-index: 2;
   transition: opacity var(--dur) var(--ease);
 }
+/* The hint says what the next click does, so it changes with the mode. */
 .gallery-main[data-zoom='on'] .zoom-hint {
   background: var(--brand-500); border-color: var(--brand-500); color: #fff;
 }
+.gallery-main[data-zoom='on'] .zoom-hint { display: none; }
 
 /* Photo navigation. The buttons sit over the photo, so they get a solid
    backdrop: a bare icon on a white product shot disappears. */
@@ -766,6 +1116,204 @@ p { text-wrap: pretty; }
 .stock-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 
 .detail-actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 22px 0; }
+
+/* -------------------------------------------------- product detail extras */
+.row-between { justify-content: space-between; align-items: center; }
+.detail-tools { display: flex; align-items: center; gap: 4px; }
+.tool-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 10px; border-radius: var(--r-sm);
+  font-size: 0.8rem; font-weight: 600; color: var(--ink-500);
+  transition: all var(--dur) var(--ease);
+}
+.tool-btn svg { flex-shrink: 0; }
+.tool-btn:hover { background: var(--surface-2); color: var(--ink-900); }
+.tool-btn[aria-pressed='true'] { color: #d6336c; }
+.tool-btn[aria-pressed='true'] svg { fill: currentColor; }
+.tool-btn.is-done { color: var(--ok-600, #15803d); }
+
+/* A saved cart that could not be checked against the catalogue. Quiet, but
+   not hidden: it is the difference between "we are checking" and "we lost it". */
+.cart-stale-note {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--warn-500, #d97706);
+  background: var(--surface-2);
+  border-radius: var(--r-sm);
+}
+
+/* Comparison table.
+   A real <table>, because that is what it is: screen readers announce the row
+   and column headings, and a keyboard user can walk it cell by cell. On a phone
+   it scrolls sideways rather than collapsing into something unreadable. */
+.compare-shell { margin: 18px 0 26px; }
+.compare-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.compare-table {
+  width: 100%; border-collapse: separate; border-spacing: 0;
+  min-width: 640px; font-size: 0.88rem;
+}
+.compare-table th, .compare-table td {
+  padding: 12px 14px; text-align: left; vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+.compare-table thead th {
+  border-bottom: 2px solid var(--line-strong);
+  background: var(--surface-2); vertical-align: bottom;
+}
+.compare-table tbody th {
+  width: 132px; font-weight: 600; color: var(--ink-600);
+  background: var(--surface-2); font-size: 0.8rem;
+}
+.compare-corner { width: 132px; }
+.compare-table tbody tr:hover td { background: var(--surface-2); }
+.compare-none { color: var(--ink-400, #9aa4b2); }
+.compare-head {
+  display: flex; flex-direction: column; gap: 6px;
+  color: var(--ink-900); font-weight: 600; text-decoration: none;
+}
+.compare-head img {
+  width: 74px; height: 74px; object-fit: contain;
+  background: #fff; border-radius: var(--r-sm);
+}
+.compare-head img.is-cutout { background: transparent; border: 0; }
+.compare-remove {
+  margin-top: 6px; padding: 3px 7px; border-radius: var(--r-sm);
+  font-size: 0.72rem; font-weight: 600; color: var(--ink-500);
+  background: none; border: 1px solid var(--line-strong); cursor: pointer;
+}
+.compare-remove:hover { color: var(--err-600, #b91c1c); border-color: currentcolor; }
+.compare-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  margin-top: 16px;
+}
+.compare-count { font-size: 0.85rem; color: var(--ink-600); }
+
+/* Share menu.
+   Anchored to its button, closed by default, and raised above the gallery so a
+   long list does not get clipped by the product column. */
+.share-wrap { position: relative; display: inline-flex; }
+.share-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 40;
+  min-width: 190px; padding: 5px; margin: 0; list-style: none;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-md); box-shadow: var(--shadow-md);
+}
+.share-menu[hidden] { display: none; }
+.share-item {
+  display: flex; align-items: center; gap: 9px; width: 100%;
+  padding: 8px 10px; border-radius: var(--r-sm);
+  font-size: 0.85rem; font-weight: 500; color: var(--ink-800);
+  text-align: left; background: none; border: 0; cursor: pointer;
+}
+.share-item:hover, .share-item:focus-visible { background: var(--surface-2); color: var(--ink-900); }
+.share-item svg { flex-shrink: 0; color: var(--ink-500); }
+.share-item:hover svg, .share-item:focus-visible svg { color: var(--ink-900); }
+.share-item.is-done { color: var(--ok-600, #15803d); }
+.share-item.is-done svg { color: var(--ok-600, #15803d); }
+
+/* The rating line doubles as a jump link to the reviews tab. */
+.rating-line {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 0.86rem; color: var(--ink-600); margin: 2px 0 10px;
+}
+.rating-line:hover { color: var(--brand-600); }
+.rating-line b { font-weight: 700; }
+.stars { display: inline-flex; gap: 1px; color: #f0a92b; }
+.stars svg { display: block; }
+
+/* Ask / chat row */
+.ask-row {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 13px 0; margin-top: 4px;
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+}
+.ask-link {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 0.88rem; font-weight: 650; color: var(--brand-600);
+}
+.ask-link:hover { text-decoration: underline; }
+.ask-note { font-size: 0.76rem; color: var(--ink-400); }
+.ask-chat {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 7px;
+  padding: 7px 13px; border-radius: var(--r-full);
+  background: var(--surface-2); border: 1px solid var(--line);
+  font-size: 0.82rem; font-weight: 650; color: var(--ink-700);
+  transition: all var(--dur) var(--ease);
+}
+.ask-chat:hover { border-color: var(--line-strong); background: #fff; }
+
+/* Short fact list: condition, seller, warranty, barcode. */
+.fact-list {
+  display: grid; gap: 0; margin: 14px 0 0;
+  border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden;
+}
+.fact-list > div {
+  display: grid; grid-template-columns: 38% 1fr; gap: 10px;
+  padding: 9px 14px; font-size: 0.86rem;
+}
+.fact-list > div + div { border-top: 1px solid var(--line); }
+.fact-list dt { color: var(--text-muted); font-weight: 550; }
+.fact-list dd { margin: 0; font-weight: 600; }
+
+/* ------------------------------------------------------------- pd tabs */
+.pd-tabs {
+  border: 1px solid var(--line); border-radius: var(--r-xl);
+  background: var(--surface); overflow: hidden;
+  margin: 0 0 clamp(32px, 5vw, 52px);
+}
+.pd-tablist {
+  display: flex; gap: 0; border-bottom: 1px solid var(--line);
+  background: var(--surface-2); overflow-x: auto; scrollbar-width: none;
+}
+.pd-tablist::-webkit-scrollbar { display: none; }
+.pd-tab {
+  position: relative; flex: 1 1 0; min-width: max-content;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  padding: 15px 20px; font-size: 0.9rem; font-weight: 600; color: var(--ink-500);
+  background: transparent; transition: all var(--dur) var(--ease); white-space: nowrap;
+}
+.pd-tab:hover { color: var(--ink-900); background: rgba(255, 255, 255, 0.6); }
+.pd-tab[aria-selected='true'] { color: var(--ink-900); background: var(--surface); font-weight: 700; }
+.pd-tab[aria-selected='true']::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px;
+  background: var(--brand-500);
+}
+.pd-tab-count {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px;
+  padding: 0 5px; border-radius: var(--r-full);
+  background: var(--brand-50); color: var(--brand-700, var(--brand-600));
+  font-size: 0.7rem; font-weight: 700;
+}
+.pd-panel { padding: clamp(18px, 3vw, 30px); }
+.pd-panel[hidden] { display: none; }
+.pd-text { font-size: 0.94rem; line-height: 1.7; color: var(--ink-600); max-width: 78ch; white-space: pre-line; }
+.pd-subtitle { font-size: 1rem; font-weight: 700; margin-bottom: 8px; }
+.spec-table-wide th { width: 46%; }
+
+.brand-note {
+  margin-top: 22px; padding: 14px 16px; border-radius: var(--r-md);
+  background: var(--surface-2); border: 1px solid var(--line);
+}
+.brand-note-title { display: flex; align-items: center; gap: 8px; font-size: 0.88rem; font-weight: 700; margin-bottom: 4px; }
+.brand-note p { margin: 0; }
+
+/* Reviews */
+.review-summary { display: flex; align-items: center; gap: 20px; padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+.review-score { display: grid; justify-items: center; gap: 0; min-width: 84px; }
+.review-score b { font-size: 2.1rem; line-height: 1; letter-spacing: -0.03em; }
+.review-list { list-style: none; display: grid; gap: 16px; margin: 0; padding: 0; }
+.review { padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.review:last-child { border-bottom: 0; padding-bottom: 0; }
+.review-head { display: flex; align-items: center; gap: 10px; margin-bottom: 5px; font-size: 0.9rem; }
+.review p { margin: 0; color: var(--ink-600); line-height: 1.6; }
+
+.reviews-empty { display: grid; justify-items: center; gap: 12px; text-align: center; padding: 14px 0 8px; }
+.reviews-empty-mark { color: var(--ink-300); }
+.reviews-empty p { max-width: 46ch; color: var(--ink-500); font-size: 0.92rem; }
+
+.pickup-simple { list-style: none; display: grid; gap: 10px; margin: 14px 0 0; padding: 0; }
+.pickup-simple li { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; flex-wrap: wrap; }
+.pickup-simple svg { color: var(--ink-400); flex-shrink: 0; }
 
 .spec-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .spec-table tr { border-bottom: 1px solid var(--line); }
@@ -1210,51 +1758,843 @@ table.data .row-actions { display: flex; gap: 6px; justify-content: flex-end; }
 }
 
 
-/* ------------------------------------------------------- SharriTech identity refresh */
-.brand { gap: 11px; }
+/* ------------------------------------------------------- SharriTech identity
+ *
+ * The mark is two paths and two colours: the ridge in ink, the crossbar in the
+ * accent. Nothing here depends on a gradient, a glow or a shadow to make it
+ * recognisable, which is what lets the same drawing work at 21px in a tab and
+ * two metres wide on a shopfront.
+ */
+.brand { gap: 9px; }
+
+/* The symbol box. The viewBox is the artwork's own bounds, so the SVG has no
+   internal padding to fight: margin here is the only spacing that exists. */
 .brand-mark-svg {
-  width: 42px; height: 42px; flex: 0 0 42px; overflow: visible;
-  filter: drop-shadow(0 5px 12px rgba(53, 102, 232, .2));
-}
-.brand-mark-bg {
-  fill: #0b1120; stroke: rgba(255,255,255,.12); stroke-width: 1;
-  transition: fill 260ms var(--ease), stroke 260ms var(--ease);
+  width: 34px; height: 25.4px; flex: 0 0 34px;
+  overflow: visible;
+  transition: transform 320ms var(--ease);
 }
 .brand-mark-ridge {
-  stroke-dasharray: 74; stroke-dashoffset: 0;
-  transform-origin: center; transition: stroke-width 260ms var(--ease);
+  stroke: var(--mark-ink);
+  stroke-dasharray: 60.53;
+  stroke-dashoffset: 0;
 }
-.brand-mark-spark {
-  stroke-dasharray: 24; stroke-dashoffset: 0;
-  animation: sharri-spark 3.8s ease-in-out infinite;
+.brand-mark-bar {
+  fill: var(--mark-accent);
+  transform-origin: center;
+  transition: transform 320ms var(--ease);
 }
-.brand-mark-orbit { transform-origin: 24px 24px; animation: sharri-orbit 9s linear infinite; }
-.brand:hover .brand-mark-svg { filter: drop-shadow(0 7px 18px rgba(53, 102, 232, .38)); }
-.brand:hover .brand-mark-bg { fill: #111f3d; stroke: rgba(139,197,255,.45); }
-.brand:hover .brand-mark-ridge { stroke-width: 3.8; animation: sharri-draw 850ms var(--ease) both; }
-.brand-name { letter-spacing: -.045em; }
-.brand-name em { color: #4388f5; }
-.brand-tag { letter-spacing: .105em; font-size: .62rem; }
-.site-header { transition: box-shadow 240ms ease, background 240ms ease; }
-.site-header:has(.brand:hover) { box-shadow: 0 8px 28px rgba(11,17,32,.07); }
+
+/* Hover: the ridge redraws itself from the left, and the crossbar slides a
+   touch further right — two small, opposing movements, which reads as the mark
+   reassembling rather than as a bounce. */
+.brand:hover .brand-mark-ridge,
+.brand:focus-visible .brand-mark-ridge {
+  animation: mark-draw 620ms cubic-bezier(.36,.62,.28,1) both;
+}
+.brand:hover .brand-mark-svg { transform: translateY(-1px); }
+.brand:hover .brand-mark-bar { transform: translateX(1.4px); }
+
+@keyframes mark-draw {
+  from { stroke-dashoffset: 60.53; }
+  to   { stroke-dashoffset: 0; }
+}
+@keyframes hero-orbit { to { transform: rotate(360deg); } }
+
+.brand-name { letter-spacing: -.042em; }
+.brand-name em { color: var(--mark-accent); font-style: normal; }
+
+/* On the dark header and footer the ink inverts and the accent brightens to the
+   cyan variant, which keeps 8.3:1 against the midnight background. */
+.site-footer .brand-mark-ridge,
+.admin-side .brand-mark-ridge { --mark-ink: #ffffff; stroke: #ffffff; }
+.site-footer .brand-mark-bar,
+.admin-side .brand-mark-bar { fill: var(--mark-accent-dark); }
+.site-footer .brand-name em,
+.admin-side .brand-name em { color: var(--mark-accent-dark); }
+
+@media (max-width: 720px) {
+  .brand-mark-svg { width: 30px; height: 22.4px; flex-basis: 30px; }
+}
+
 .hero { background-size: 100% 100%; }
 .hero::after {
   content: ''; position: absolute; z-index: -1; width: 420px; height: 420px;
   right: -120px; top: -170px; border: 1px solid rgba(143,180,255,.16);
   border-radius: 50%; box-shadow: 0 0 0 38px rgba(143,180,255,.035), 0 0 0 78px rgba(143,180,255,.025);
-  animation: sharri-orbit 34s linear infinite;
+  animation: hero-orbit 34s linear infinite;
 }
 .hero-card { transition: transform 260ms var(--ease), background 260ms var(--ease), border-color 260ms var(--ease); }
 .hero-card:hover { transform: translateY(-4px); background: rgba(255,255,255,.085); border-color: rgba(143,180,255,.32); }
-@keyframes sharri-draw { from { stroke-dashoffset: 74; } to { stroke-dashoffset: 0; } }
-@keyframes sharri-spark { 0%, 72%, 100% { opacity: .82; transform: translateY(0); } 80% { opacity: 1; transform: translateY(-1.5px); } 88% { opacity: .92; transform: translateY(0); } }
-@keyframes sharri-orbit { to { transform: rotate(360deg); } }
 @media (max-width: 720px) {
-  .brand-mark-svg { width: 39px; height: 39px; flex-basis: 39px; }
   .brand-tag { max-width: 165px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .brand-mark-spark, .brand-mark-orbit, .hero::after { animation: none !important; }
-  .brand:hover .brand-mark-ridge { animation: none !important; }
-  .hero-card, .site-header, .brand-mark-bg { transition: none !important; }
+  /* The logo is decorative motion: on a reduced-motion preference it simply
+     does not animate. The hover still changes the crossbar's position, which is
+     a state change rather than movement, and the ridge stays drawn. */
+  .hero::after { animation: none !important; }
+  .brand:hover .brand-mark-ridge,
+  .brand:focus-visible .brand-mark-ridge { animation: none !important; }
+  .brand-mark-svg, .brand-mark-bar { transition: none !important; }
+  .hero-card, .site-header { transition: none !important; }
+}
+
+/* ------------------------------------------------------- cookie notice */
+/*
+ * A quiet bar at the bottom of the page. It is not a modal: the shop stays
+ * usable underneath it, so a visitor who ignores it loses nothing.
+ */
+.cookie-notice {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  padding: 0 var(--gutter);
+  padding-bottom: max(0px, env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -8px 30px rgb(0 0 0 / 8%);
+}
+.cookie-notice[hidden] {
+  display: none;
+}
+.cookie-inner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 14px 0;
+}
+.cookie-text {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.cookie-text b {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 0.95rem;
+}
+.cookie-text p {
+  margin: 0;
+  color: var(--muted);
+}
+.cookie-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.cookie-details {
+  margin-top: 8px;
+  font-size: 0.85rem;
+}
+.cookie-details summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 600;
+}
+.cookie-details summary:hover {
+  color: var(--brand-600);
+}
+.cookie-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+.cookie-list li {
+  margin-bottom: 4px;
+}
+.cookie-list code {
+  font-size: 0.8rem;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+/* ----------------------------------------------------- branch helper */
+/*
+ * Sits inside the locations block. The result appears in place, so pressing the
+ * button never moves the page under the visitor.
+ */
+.branch-helper {
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.branch-helper .btn {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+}
+.branch-helper .btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.branch-result {
+  margin-top: 10px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.branch-result[hidden] {
+  display: none;
+}
+.branch-result strong {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 2px;
+}
+.branch-all {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+.branch-note {
+  margin: 8px 0 0;
+}
+
+@media (max-width: 640px) {
+  .cookie-actions {
+    width: 100%;
+  }
+  .cookie-actions .btn {
+    flex: 1 1 auto;
+  }
+}
+
+.hero-counts {
+  display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: center;
+  margin-top: 14px; font-size: 0.79rem; color: #8fa1c2;
+}
+.hero-counts b { color: #dbe6ff; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 720px) {
+  .hero-counts, .hero-trust { font-size: 0.76rem; }
+  .hero-search { padding-left: 14px; }
+  .hero-search-btn { padding: 11px 16px; }
+}
+
+/* ==========================================================================
+   Accounts, orders and the courier screen
+   ========================================================================== */
+
+.account-section { padding-top: 34px; }
+.account-card {
+  max-width: 460px;
+  margin: 16px auto 0;
+  padding: 22px;
+}
+.account-section .account-card + * { margin-top: 16px; }
+
+/* The Google button carries the brand's own colours, so it must not inherit
+   the shop's blue: a "Sign in with Google" that is not Google blue reads as a
+   fake, and users are (rightly) trained to distrust that. */
+.btn-google {
+  --btn-bg: #fff;
+  --btn-fg: #3c4043;
+  border-color: #dadce0;
+  gap: 10px;
+  font-weight: 600;
+}
+.btn-google:hover { background: #f8f9fa; border-color: #c6c9cc; }
+
+.account-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+  color: var(--ink-400, #9aa4b2);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.account-or::before,
+.account-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.account-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 16px;
+  font-size: 0.85rem;
+}
+
+.account-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-top: 14px;
+  background: var(--surface-2);
+  border-radius: var(--r-md);
+}
+.account-head > div { display: flex; flex-direction: column; gap: 2px; }
+
+.section-subtitle {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin: 26px 0 12px;
+}
+
+/* Header avatar: one letter, so a signed-in shopper sees themselves without a
+   name taking up the space a search box needs. */
+.account-initial {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--brand-600, #234fd0);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.account-btn.is-signed-in { padding: 3px; }
+
+/* ------------------------------------------------------------ order list */
+
+.order-list { display: flex; flex-direction: column; gap: 10px; }
+.order-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.order-row:hover { border-color: var(--line-strong); box-shadow: var(--shadow-sm); }
+.order-row-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.order-row-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.85rem;
+  color: var(--ink-600);
+}
+.order-row-side b { color: var(--ink-900); }
+
+/* -------------------------------------------------------- order timeline */
+
+.order-timeline { margin: 18px 0 4px; }
+.order-timeline ol {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.order-timeline li {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.76rem;
+  text-align: center;
+  color: var(--ink-500);
+}
+/* The connector: a line from each step to the next, drawn behind the dots. */
+.order-timeline li::before {
+  content: '';
+  position: absolute;
+  top: 7px;
+  left: -50%;
+  width: 100%;
+  height: 3px;
+  background: var(--line);
+}
+.order-timeline li:first-child::before { display: none; }
+.order-timeline li.step-done::before,
+.order-timeline li.step-current::before { background: var(--brand-600, #234fd0); }
+
+.order-timeline .dot {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 3px solid var(--line);
+  background: var(--surface);
+  z-index: 1;
+}
+.order-timeline li.step-done .dot {
+  border-color: var(--brand-600, #234fd0);
+  background: var(--brand-600, #234fd0);
+}
+.order-timeline li.step-current .dot {
+  border-color: var(--brand-600, #234fd0);
+  background: var(--surface);
+  box-shadow: 0 0 0 4px rgba(35, 79, 208, 0.14);
+}
+.order-timeline li.step-current .label { color: var(--ink-900); font-weight: 600; }
+.order-timeline li.step-done .label { color: var(--ink-700, #3f4955); }
+.order-timeline.is-cancelled .dot { border-color: var(--err-500, #dc2626); }
+
+.order-history { margin: 8px 0 0; padding: 0; list-style: none; }
+.order-history li {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  padding: 6px 0;
+  font-size: 0.88rem;
+}
+.order-history .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand-600, #234fd0);
+  flex-shrink: 0;
+}
+
+/* ------------------------------------------------------- courier screen */
+
+.courier-body {
+  background: var(--surface-2);
+  min-height: 100vh;
+}
+.courier-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  background: var(--ink-900, #0b1120);
+  color: #fff;
+}
+.courier-head > div { display: flex; align-items: center; gap: 10px; }
+.courier-user { font-size: 0.85rem; }
+.courier-user form { margin: 0; }
+.courier-head .btn-ghost { color: #fff; border-color: rgba(255, 255, 255, 0.3); }
+.courier-head .btn-ghost:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+
+.courier-main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 18px 14px 60px;
+}
+.courier-title,
+.courier-subtitle {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin: 4px 0 12px;
+}
+.courier-subtitle { margin-top: 28px; color: var(--ink-600); }
+
+.courier-list { display: flex; flex-direction: column; gap: 12px; }
+.courier-list-done .courier-card { opacity: 0.72; }
+
+.courier-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+.courier-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+}
+.courier-card-head > div { display: flex; align-items: center; gap: 8px; }
+.courier-card-body { padding: 14px 16px 16px; }
+
+.courier-who,
+.courier-phone,
+.courier-address {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+}
+.courier-who svg,
+.courier-phone svg,
+.courier-address svg { flex-shrink: 0; margin-top: 3px; color: var(--ink-500); }
+.courier-phone a { font-weight: 600; }
+
+.courier-items {
+  margin: 10px 0;
+  padding: 10px 0 0;
+  list-style: none;
+  border-top: 1px dashed var(--line);
+  font-size: 0.86rem;
+}
+.courier-items li { padding: 2px 0; }
+
+.courier-note {
+  margin: 8px 0;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border-left: 3px solid var(--warn-500, #d97706);
+  border-radius: var(--r-sm);
+  font-size: 0.85rem;
+}
+
+.courier-actions { margin-top: 14px; }
+.courier-actions .btn { gap: 8px; }
+.courier-actions .tiny { margin: 8px 0 0; text-align: center; }
+
+.courier-empty {
+  padding: 46px 20px;
+  text-align: center;
+  color: var(--ink-500);
+}
+.courier-empty svg { color: var(--ok-600, #15803d); }
+
+/* --------------------------------------------------------- admin outbox */
+
+.outbox-preview {
+  width: 100%;
+  height: 520px;
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: #f5f2ee;
+}
+
+/* The address is suggested inline rather than in a modal: one tap to accept,
+   and the button never covers the field the visitor is typing in. */
+.email-suggest {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.email-suggest input { flex: 1; min-width: 0; }
+.email-suggest .btn { white-space: nowrap; }
+
+/* --------------------------------------------------------------- duty page
+   The worker's screen. Deliberately plain: big targets, one column, and a
+   status line that says whether the phone is giving a position, because a
+   button that silently does nothing is the worst possible failure mode when
+   someone is standing on a doorstep with a fridge. */
+
+.courier-brand { display: flex; align-items: center; gap: 8px; }
+.courier-brand .mark { display: block; }
+.courier-brand b { font-size: 1rem; letter-spacing: -0.01em; }
+.courier-head .tag { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.courier-head .tag-ok { background: #14361f; color: #7ee2a1; }
+
+.courier-foot {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 0 18px 40px;
+  color: var(--ink-500);
+}
+.courier-foot .tiny { line-height: 1.6; margin: 0; }
+
+.duty-start { padding: 10px 0 4px; }
+.duty-start .btn-block { margin-top: 16px; }
+.duty-rules {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.duty-rules li {
+  position: relative;
+  padding-left: 22px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--ink-500);
+}
+.duty-rules li::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0.55em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand-500);
+}
+
+/* The clock: three numbers and a way out. */
+.duty-clock {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  margin-bottom: 12px;
+}
+.duty-clock-label {
+  display: block;
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-400);
+}
+.duty-clock-time {
+  display: block;
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-900);
+}
+.duty-clock form { margin: 0; }
+
+/* The status line is the honesty of the page: it says what the phone is doing. */
+.duty-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  font-size: 0.78rem;
+  color: var(--ink-500);
+}
+.duty-status .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-300);
+  flex: 0 0 8px;
+}
+.duty-status .dot[data-state='ok'] { background: #15803d; }
+.duty-status .dot[data-state='bad'] { background: #b91c1c; }
+.duty-status .dot[data-state='busy'] { background: var(--brand-500); animation: duty-pulse 1.2s ease-in-out infinite; }
+@keyframes duty-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .duty-status .dot[data-state='busy'] { animation: none; }
+}
+
+.duty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+}
+.duty-actions .btn { gap: 6px; }
+.duty-actions .btn:not(.btn-ghost) { margin-left: auto; }
+
+.duty-stops { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.duty-stops li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  font-size: 0.82rem;
+}
+.duty-stops li b { font-variant-numeric: tabular-nums; color: var(--ink-900); }
+.duty-stops li form { margin: 0 0 0 auto; }
+
+.duty-proof {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+}
+
+.duty-summary { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+.duty-summary th,
+.duty-summary td { text-align: left; padding: 9px 4px; border-bottom: 1px solid var(--line); }
+.duty-summary th { font-weight: 600; color: var(--ink-500); width: 55%; }
+.duty-summary td { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 520px) {
+  .duty-clock { grid-template-columns: repeat(2, 1fr); }
+  .duty-clock form { grid-column: 1 / -1; }
+  .duty-clock form .btn { width: 100%; }
+  .duty-actions .btn:not(.btn-ghost) { margin-left: 0; width: 100%; justify-content: center; }
+}
+
+/* ------------------------------------------------------- admin: shifts
+   A row of plain numbers, not the dashboard's icon cards: these are compared
+   across shifts, so they should be the same size and in the same order every
+   time. */
+.stat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 26px;
+  padding: 10px 0;
+}
+.stat-row .stat { flex: 0 0 auto; }
+.stat-row .stat b { font-size: 1.15rem; }
+.stat-row .stat span { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; }
+
+.duty-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+.duty-table th,
+.duty-table td { text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); }
+.duty-table th { font-weight: 600; color: var(--ink-500); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.duty-table td.mono { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Delivery proof. The photo is the evidence, so it gets a real size; the
+   caption carries the time and the coordinates, which is what makes it a
+   record rather than a picture. */
+.proof-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; }
+.proof {
+  margin: 0;
+  width: 168px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  background: var(--surface);
+}
+.proof img { display: block; width: 100%; height: 140px; object-fit: cover; }
+.proof figcaption {
+  padding: 8px 10px;
+  font-size: 0.7rem;
+  line-height: 1.45;
+  color: var(--ink-600);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------- admin: provider sign-in
+   A rule with the word "ose" in it, because two ways in that look like one
+   long form is how people end up typing a password into a Google button. */
+.login-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 14px;
+  color: var(--ink-400);
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.login-or::before,
+.login-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.login-google { gap: 9px; justify-content: center; }
+.login-google svg { flex: 0 0 18px; }
+
+/* ── Staff access requests (Admin → Turne) ─────────────────────────────────
+   A request is a person, not a row: a name, how to reach them, what they asked
+   for, and two buttons. Stacking it beats a table with six narrow columns on a
+   phone, which is where the owner will read it. */
+.request-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.request-row:first-child { border-top: 0; padding-top: 0; }
+.request-row:last-child { padding-bottom: 0; }
+.request-row .actions { display: flex; gap: 8px; flex: 0 0 auto; }
+.request-row .actions form { margin: 0; }
+.request-row .tag { margin-left: 8px; }
+.request-row p { max-width: 52ch; }
+
+@media (max-width: 640px) {
+  .request-row { flex-direction: column; gap: 10px; }
+  .request-row .actions { width: 100%; }
+  .request-row .actions form { flex: 1 1 0; }
+  .request-row .actions .btn { width: 100%; }
+}
+
+/* ── Product spin (360°) ──────────────────────────────────────────────────
+   Shown only when a product has real turntable frames. The frames are a
+   horizontal strip of squares; the viewer translates the strip by whole frame
+   widths, so a drag costs one transform and no layout. */
+.spin {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+}
+
+.spin[data-dragging='1'] { cursor: grabbing; }
+.spin-frame {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+/* The frames live side by side; only the first slot is in view. */
+.spin-strip {
+  grid-area: 1 / 1;
+  display: flex;
+  width: 100%;
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+}
+
+.spin-strip img { flex: 0 0 100%; width: 100%; height: auto; }
+
+.spin-btn {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 92%);
+  color: var(--ink);
+  font: 500 0.78rem/1 var(--font);
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+
+.spin-btn[aria-pressed='true'] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.spin-hint {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  z-index: 2;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgb(17 24 39 / 78%);
+  color: #fff;
+  font: 500 0.72rem/1 var(--font);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.spin:hover .spin-hint,
+.spin[data-dragging='1'] .spin-hint { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .spin { cursor: default; }
+  .spin-hint { transition: none; }
 }

@@ -9,7 +9,10 @@
 
 const express = require('express');
 const config = require('../config');
+const crypto = require('crypto');
 const store = require('../store');
+const devices = require('../store/devices');
+const totp = require('../totp');
 const db = require('../db');
 const security = require('../security');
 const csrf = require('../csrf');
@@ -17,7 +20,7 @@ const uploads = require('../uploads');
 const views = require('../views/admin');
 const { validate, schemas } = require('../validation');
 const ratelimit = require('../ratelimit');
-const { audit } = require('../logger');
+const { audit, logger } = require('../logger');
 
 
 const router = express.Router();
@@ -42,11 +45,53 @@ for (const method of ['get', 'post']) {
 
 /* ---------------------------------------------------------------- flash */
 
+/**
+ * One-shot values ride in short-lived signed cookies — no server state.
+ *
+ * `setOnce`/`takeOnce` are the general form and `setFlash` is the common case
+ * built on them. They are generic because an SMTP diagnostic is not a flash
+ * message: it is an object with a host, a port and an error code, and packing
+ * that into "{type, message}" would have meant inventing a second cookie
+ * format and a second signature to get wrong.
+ */
+function signValue(value) {
+  const payload = Buffer.from(JSON.stringify(value)).toString('base64url');
+  const sig = security.hashToken(`${payload}${req_secret()}`).slice(0, 16);
+  return `${payload}.${sig}`;
+}
+
+function readSigned(raw) {
+  if (!raw) return null;
+  const [payload, sig] = String(raw).split('.');
+  if (!payload || !sig) return null;
+  if (security.hashToken(`${payload}${req_secret()}`).slice(0, 16) !== sig) return null;
+  try {
+    return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function setOnce(req, res, name, value) {
+  res.cookie(`st_${name}`, signValue(value), {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: config.session.secure,
+    maxAge: 60 * 1000,
+    path: '/',
+  });
+}
+
+function takeOnce(req, res, name) {
+  const raw = req.cookies?.[`st_${name}`];
+  if (!raw) return null;
+  res.clearCookie(`st_${name}`, { path: '/' });
+  return readSigned(raw);
+}
+
 /** Flash messages ride in a short-lived signed cookie — no server state. */
 function setFlash(res, type, message) {
-  const payload = Buffer.from(JSON.stringify({ t: type, m: message })).toString('base64url');
-  const sig = security.hashToken(`${payload}${req_secret()}`).slice(0, 16);
-  res.cookie('st_flash', `${payload}.${sig}`, {
+  res.cookie('st_flash', signValue({ t: type, m: message }), {
     httpOnly: true,
     sameSite: 'lax',
     secure: config.session.secure,
@@ -73,18 +118,8 @@ function req_secret() {
 }
 
 function readFlash(req, res) {
-  const raw = req.cookies?.st_flash;
-  if (!raw) return null;
-  res.clearCookie('st_flash', { path: '/' });
-  const [payload, sig] = String(raw).split('.');
-  if (!payload || !sig) return null;
-  if (security.hashToken(`${payload}${req_secret()}`).slice(0, 16) !== sig) return null;
-  try {
-    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    return { type: parsed.t, message: parsed.m };
-  } catch {
-    return null;
-  }
+  const parsed = takeOnce(req, res, 'flash');
+  return parsed ? { type: parsed.t, message: parsed.m } : null;
 }
 
 /* -------------------------------------------------------------- helpers */
@@ -131,8 +166,12 @@ function renderAdmin(req, res, viewFn, props = {}, status = 200) {
 /** CSRF check for every POST in this router (skips multipart, handled in-route). */
 router.use((req, res, next) => {
   if (req.method !== 'POST') return next();
-  // /login carries its own stateless token check.
-  if (req.path === '/login') return next();
+  /* /login and /verifikim both run before a session exists, and both carry
+     their own stateless token check. The check below requires req.session,
+     which a visitor who has only typed a password does not have yet — so
+     leaving /verifikim out of this exemption bounced every verification POST
+     back to the login screen. */
+  if (req.path === '/login' || req.path === '/verifikim') return next();
   if (/^\/produktet\/(i-re|[^/]+)$/.test(req.path) && req.is('multipart/form-data')) return next();
 
   const user = viewUser(req);
@@ -169,13 +208,190 @@ function assertCsrf(req, res) {
   return false;
 }
 
+/* ------------------------------------------------------------ sign-in body */
+
+/**
+ * Turn a verified identity into a signed-in staff session.
+ *
+ * Shared by the password route and the Google route on purpose. The two ways in
+ * must mean exactly the same thing once identity is established — same device
+ * trust, same cookie flags, same destination, same audit entry — and the only
+ * reliable way to keep two code paths identical is to have one.
+ */
+async function establishSession(req, res, result, trusted) {
+  if (trusted) {
+    await devices.touchDevice(trusted.id, req.ip);
+  } else {
+    const token = await store.rememberDevice({
+      userId: result.user.id,
+      userAgent: req.headers['user-agent'],
+      ip: req.ip,
+    });
+    res.cookie(config.session.deviceCookieName, token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: config.session.secure,
+      maxAge: config.session.deviceTtlMs,
+      path: '/',
+    });
+  }
+
+  res.cookie(config.session.cookieName, result.token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: config.session.secure,
+    maxAge: config.session.ttlMs,
+    path: '/',
+  });
+}
+
+/** Does this staff sign-in need the challenge step? */
+function challengeFor(req, user) {
+  const deviceToken = req.cookies?.[config.session.deviceCookieName];
+  const trusted = devices.findTrustedDevice(deviceToken);
+  const needsCode = Boolean(user.totpSecret);
+  const firstEver = !devices.hasTrustedDevice(user.id);
+  const needsApproval = !firstEver && (!trusted || trusted.userId !== user.id);
+  return { trusted, needsCode, needsApproval };
+}
+
+/** Park a half-finished login on a challenge cookie. */
+async function parkChallenge(req, res, user, { needsCode, needsApproval }) {
+  const challengeId = crypto.randomBytes(24).toString('base64url');
+  await store.createChallenge({
+    id: challengeId,
+    userId: user.id,
+    needsCode,
+    needsApproval,
+    ip: req.ip,
+    userAgent: req.headers['user-agent'],
+  });
+  res.cookie(config.session.challengeCookieName, challengeId, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: config.session.secure,
+    maxAge: 10 * 60 * 1000,
+    path: '/',
+  });
+  return challengeId;
+}
+
+
+/* --------------------------------------------------- staff sign-in via Google */
+
+const STAFF_OAUTH_COOKIE = 'st_staff_oauth';
+
+/**
+ * "Continue with Google" for staff.
+ *
+ * This is the same OAuth client the shop already uses for customers; what makes
+ * it a staff door is what happens after the exchange. `users.findByVerifiedEmail`
+ * accepts the identity only when the verified address is already recorded on a
+ * staff account, so signing in with a newly created Google account gets a clear
+ * refusal rather than an account. Customer accounts and staff accounts remain
+ * separate tables, and this route never reads the customer one.
+ */
+router.get('/google', (req, res) => {
+  const google = require('../google');
+  if (!google.isEnabled()) {
+    return sendView(res, views.loginPage({
+      csrf: csrf.issue(),
+      error: 'Hyrja me Google nuk është konfiguruar për këtë instalim. Përdorni fjalëkalimin.',
+    }), 400);
+  }
+
+  const attempt = google.newAttempt();
+  const options = {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: config.session.secure,
+    maxAge: 10 * 60 * 1000,
+    path: '/admin/google',
+  };
+  res.cookie(`${STAFF_OAUTH_COOKIE}_s`, attempt.state, options);
+  res.cookie(`${STAFF_OAUTH_COOKIE}_v`, attempt.verifier, options);
+  return res.redirect(303, google.authorizeUrl(attempt));
+});
+
+router.get('/google/kthimi', async (req, res, next) => {
+  try {
+    const google = require('../google');
+    const fail = (message) =>
+      sendView(res, views.loginPage({ csrf: csrf.issue(), error: message }), 400);
+
+    if (!google.isEnabled()) return res.redirect(303, '/admin/login');
+
+    /* The owner pressed "cancel" on the provider's screen. Not an error. */
+    if (req.query.error) return res.redirect(303, '/admin/login');
+
+    const state = String(req.query.state || '');
+    const expected = String(req.cookies?.[`${STAFF_OAUTH_COOKIE}_s`] || '');
+    const verifier = String(req.cookies?.[`${STAFF_OAUTH_COOKIE}_v`] || '');
+    for (const name of [`${STAFF_OAUTH_COOKIE}_s`, `${STAFF_OAUTH_COOKIE}_v`]) {
+      res.clearCookie(name, { path: '/admin/google' });
+    }
+
+    if (!state || !expected || state !== expected || !verifier) {
+      logger.warn({ ip: req.ip }, 'staff oauth: state mismatch');
+      return fail('Kërkesa skadoi. Provoni përsëri.');
+    }
+
+    const exchanged = await google.exchangeCode(req.query.code, verifier);
+    if (!exchanged.ok) return fail(exchanged.error);
+
+    const claims = exchanged.claims;
+    if (claims.email_verified === false) {
+      return fail('Adresa e emailit nuk është e verifikuar te ofruesi.');
+    }
+
+    const found = store.findByVerifiedEmail(claims.email, claims.sub);
+    if (!found.ok) {
+      /* Deliberately vague about *which* check failed when logged, but clear to
+         the person in front of the screen. An attacker learns nothing about
+         which addresses are staff; an owner learns exactly what to fix. */
+      audit('staff.oauth.refused', { email: String(claims.email || '').slice(0, 80), ip: req.ip });
+      return fail(found.error);
+    }
+
+    const user = found.user;
+    if (!user.providerSubject) {
+      await store.bindProviderSubject(user.id, claims.sub, 'google');
+    }
+
+    const { trusted, needsCode, needsApproval } = challengeFor(req, user);
+    const session = await store.startStaffSession(user.id, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    if (needsCode || needsApproval) {
+      /* Same rule as the password route: identity is established, the session
+         is thrown away, and the challenge decides. A Google sign-in does not
+         skip the second factor — that would make the weaker door the way in. */
+      await store.destroySession(session.token);
+      res.clearCookie(config.session.cookieName, { path: '/' });
+      await parkChallenge(req, res, user, { needsCode, needsApproval });
+      audit('auth.challenge', { username: user.username, via: 'google', ip: req.ip });
+      return res.redirect(303, '/admin/verifikim');
+    }
+
+    await establishSession(req, res, session, trusted);
+    audit('auth.login', { username: user.username, via: 'google', ip: req.ip });
+    return res.redirect(303, user.mustChangePassword ? '/admin/llogaria' : '/admin');
+  } catch (error) {
+    return next(error);
+  }
+});
+
 /* ---------------------------------------------------------------- login */
+
 
 router.get('/login', (req, res) => {
   if (req.user) return res.redirect('/admin');
   const noUsers = db.read().users.length === 0;
   sendView(res, views.loginPage({
     csrf: csrf.issue(),
+    googleReady: require('../google').isEnabled(),
     notice: noUsers
       ? 'Nuk ka llogari administrimi. Rinisni serverin (ose ekzekutoni npm run admin:reset) për të krijuar një llogari.'
       : req.query.sesion === '1' ? 'Sesioni skadoi. Hyni përsëri.' : null,
@@ -224,17 +440,202 @@ router.post('/login', ratelimit.loginLimiter(), async (req, res, next) => {
     }
 
     security.clearFailures(username, req.ip);
-    res.cookie(config.session.cookieName, result.token, {
+
+    /* ---- second factor and device trust ----
+     *
+     * The password is correct. Two questions remain before a session exists:
+     * does this account require a code, and is this a device we have seen?
+     *
+     * A challenge does NOT sign the visitor in. The session is created only
+     * after the challenge passes, so there is no window where a half-authenticated
+     * cookie is worth stealing. `pendingChallenge` marks that state. */
+    const user = result.user;
+    const { trusted, needsCode, needsApproval } = challengeFor(req, user);
+
+    if (needsCode || needsApproval) {
+      /* The login session is thrown away; the challenge is bound to this
+         browser by a short-lived random id. */
+      await store.destroySession(result.token);
+      res.clearCookie(config.session.cookieName, { path: '/' });
+      await parkChallenge(req, res, user, { needsCode, needsApproval });
+      audit('auth.challenge', { username: user.username, needsCode, needsApproval, ip: req.ip });
+      return res.redirect(303, '/admin/verifikim');
+    }
+
+    await establishSession(req, res, result, trusted);
+    audit('auth.login', { username: result.user.username, ip: req.ip });
+    return res.redirect(303, result.user.mustChangePassword ? '/admin/llogaria' : '/admin');
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------- verification step */
+
+function renderVerify(req, res, { error = null, status = 200 } = {}) {
+  const challenge = store.getChallenge(req.cookies?.[config.session.challengeCookieName]);
+  if (!challenge) {
+    /* No live challenge: nothing to verify, so send them back to the start. */
+    res.clearCookie(config.session.challengeCookieName, { path: '/' });
+    return res.redirect(303, '/admin/login');
+  }
+  return sendView(
+    res,
+    views.verifyPage({
+      csrf: csrf.issue(),
+      needsCode: challenge.needsCode,
+      needsApproval: challenge.needsApproval,
+      deviceLabel: devices.labelFor(challenge.userAgent),
+      /* Another browser is already trusted for this account, so the owner can
+         approve this one without being locked out. */
+      canApprove: store.listDevices(challenge.userId).some((d) => !d.revokedAt),
+      error,
+    }),
+    status
+  );
+}
+
+router.get('/verifikim', (req, res) => renderVerify(req, res));
+
+router.post('/verifikim', ratelimit.loginLimiter(), async (req, res, next) => {
+  try {
+    if (!csrf.verify(req.body._csrf)) {
+      return renderVerify(req, res, { error: 'Formulari ka skaduar. Provoni përsëri.', status: 403 });
+    }
+
+    const challengeId = req.cookies?.[config.session.challengeCookieName];
+    const challenge = store.getChallenge(challengeId);
+    if (!challenge) {
+      return res.redirect(303, '/admin/login');
+    }
+
+    const userRecord = db.read().users.find((u) => u.id === challenge.userId);
+    if (!userRecord) return res.redirect(303, '/admin/login');
+
+    /* ---- the authenticator code ---- */
+    if (challenge.needsCode) {
+      const typed = String(req.body.code || '').replace(/\D/g, '');
+      const recovery = String(req.body.recovery || '').trim();
+
+      let passed = false;
+
+      if (typed) {
+        passed = totp.verify(userRecord.totpSecret, typed);
+      } else if (recovery) {
+        /* A recovery code works once. Using it up is the point: a code that
+           keeps working is a second password. */
+        const hash = totp.hashRecoveryCode(recovery);
+        const codes = Array.isArray(userRecord.recoveryCodes) ? userRecord.recoveryCodes : [];
+        if (codes.includes(hash)) {
+          passed = true;
+          await db.mutate((s) => {
+            const target = s.users.find((u) => u.id === userRecord.id);
+            if (target) target.recoveryCodes = codes.filter((c) => c !== hash);
+            db.logAudit(s, 'admin', 'auth.recovery-used', userRecord.username);
+          });
+        }
+      }
+
+      if (!passed) {
+        const dead = await store.recordFailure(challengeId);
+        audit('auth.code.failed', { username: userRecord.username, ip: req.ip });
+        if (dead) {
+          res.clearCookie(config.session.challengeCookieName, { path: '/' });
+          await store.destroyChallenge(challengeId);
+          return sendView(
+            res,
+            views.loginPage({
+              csrf: csrf.issue(),
+              error: 'Shumë kode të gabuara. Hyni përsëri.',
+              username: '',
+            }),
+            429
+          );
+        }
+        return renderVerify(req, res, { error: 'Kodi nuk është i saktë.', status: 401 });
+      }
+
+      /* The code is spent. An account that still needs its device approved goes
+         on to that step; otherwise it is in. */
+      challenge.needsCode = false;
+    }
+
+    /* ---- the device ---- */
+    if (challenge.needsApproval) {
+      /* Approval is granted elsewhere, by a trusted device — never here. But
+         once the owner *has* approved, this browser needs the device cookie
+         that goes with it, and that can only be handed over by this route.
+         So the waiting record is tagged with the challenge id and collected
+         here, and this request proves it knew the challenge id all along. */
+      const approved = await devices.claimApprovedDevice(challengeId);
+      if (!approved) {
+        return renderVerify(req, res, {
+          error: 'Kjo pajisje pret aprovim nga një pajisje tashmë e besuar.',
+          status: 403,
+        });
+      }
+      res.cookie(config.session.deviceCookieName, approved.token, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: config.session.secure,
+        maxAge: config.session.deviceTtlMs,
+        path: '/',
+      });
+      challenge.needsApproval = false;
+    }
+
+    /* ---- in ---- */
+
+    /* Spend the challenge here, atomically, before anything is issued. A wrong
+       code must not burn the visitor's five attempts, but a *successful*
+       sign-in must burn the challenge: otherwise the id — which sits in a
+       cookie — could be replayed later to sign in a second time. Whoever
+       spends it first is the only one who gets a session. */
+    const claimed = await db.mutate((s) => {
+      const list = Array.isArray(s.challenges) ? s.challenges : [];
+      if (!list.some((c) => c.id === challengeId)) return false;
+      s.challenges = list.filter((c) => c.id !== challengeId);
+      return true;
+    });
+    if (!claimed) {
+      return res.redirect(303, '/admin/login');
+    }
+
+    const { token } = await store.createSession(userRecord.id, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    /* Trust this device now that it has passed, so the code is not asked for
+       again on the next sign-in from the same browser. */
+    if (!req.cookies?.[config.session.deviceCookieName]) {
+      const deviceToken = await store.rememberDevice({
+        userId: userRecord.id,
+        userAgent: req.headers['user-agent'],
+        ip: req.ip,
+      });
+      res.cookie(config.session.deviceCookieName, deviceToken, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: config.session.secure,
+        maxAge: config.session.deviceTtlMs,
+        path: '/',
+      });
+    }
+
+    await store.destroyChallenge(challengeId);
+    res.clearCookie(config.session.challengeCookieName, { path: '/' });
+    res.cookie(config.session.cookieName, token, {
       httpOnly: true,
       sameSite: 'lax',
       secure: config.session.secure,
       maxAge: config.session.ttlMs,
       path: '/',
     });
-    audit('auth.login', { username: result.user.username, ip: req.ip });
-    return res.redirect(303, result.user.mustChangePassword ? '/admin/llogaria' : '/admin');
-  } catch (err) {
-    return next(err);
+    audit('auth.login', { username: userRecord.username, ip: req.ip, via: 'challenge' });
+    return res.redirect(303, userRecord.mustChangePassword ? '/admin/llogaria' : '/admin');
+  } catch (error) {
+    return next(error);
   }
 });
 
@@ -497,6 +898,165 @@ router.post('/kategorite/:id/fshi', async (req, res) => {
 
 /* -------------------------------------------------------------- messages */
 
+router.get('/porosite', (req, res) => {
+  const allowed = ['open', 'new', 'confirmed', 'ready', 'delivered', 'cancelled', 'all'];
+  const filter = allowed.includes(String(req.query.statusi || '')) ? String(req.query.statusi) : 'open';
+  renderAdmin(req, res, views.ordersPage, {
+    orders: store.listOrders({ status: filter }),
+    filter,
+  });
+});
+
+router.post('/porosite/:id/statusi', async (req, res) => {
+  const result = await store.setOrderStatus(req.params.id, String(req.body.statusi || ''), {
+    by: req.user.username,
+  });
+  setFlash(res, result.ok ? 'ok' : 'error', result.ok ? 'Statusi u ndryshua.' : result.error);
+  res.redirect(303, '/admin/porosite');
+});
+
+router.post('/porosite/:id/fshi', async (req, res) => {
+  const result = await store.deleteOrder(req.params.id);
+  setFlash(res, result.ok ? 'ok' : 'error', result.ok ? 'Porosia u fshi.' : result.error);
+  res.redirect(303, '/admin/porosite');
+});
+
+/* --------------------------------------------------------------- shifts */
+
+/**
+ * Every shift, for the owner. Read-only apart from the purge below: this router
+ * does not let an admin start, end or edit a worker's shift, because a time
+ * record that the boss can rewrite is not a time record.
+ */
+router.get('/turne', (req, res) => {
+  const shifts = require('../store/shifts');
+  const filter = String(req.query.punetori || '');
+  const staff = (db.read().users || []).filter((u) => u.role === 'courier' || u.role === 'admin');
+  renderAdmin(req, res, views.shiftsPage, {
+    shifts: shifts.listShifts({ limit: 100 }),
+    workers: staff.map((u) => ({ id: u.id, username: u.username, displayName: u.displayName })),
+    requests: shifts.listRequests({ status: 'pending' }),
+    filter,
+  });
+});
+
+/**
+ * Turn a request into an account.
+ *
+ * This is the one place a staff account is created from the web, and it is
+ * deliberately behind the admin guard rather than behind the request form. The
+ * username is derived from the email (or the name) and de-duplicated; the
+ * password is generated and shown once, because the worker is expected to sign
+ * in with Google anyway.
+ */
+router.post('/turne/kerkesa/:id/prano', async (req, res) => {
+  const shifts = require('../store/shifts');
+  const users = require('../store/users');
+  const requests = shifts.listRequests({ status: 'all' });
+  const request = requests.find((r) => r.id === req.params.id);
+  if (!request) {
+    setFlash(res, 'error', 'Kërkesa nuk u gjet.');
+    return res.redirect(303, '/admin/turne');
+  }
+
+  const base = String(request.email || request.name || '')
+    .toLowerCase()
+    .replace(/@.*$/, '')
+    .replace(/[^a-z0-9._-]+/g, '.')
+    .replace(/^[._-]+|[._-]+$/g, '')
+    .slice(0, 24) || 'punetor';
+
+  const existing = (db.read().users || []).map((u) => u.username);
+  let username = base;
+  for (let n = 2; existing.includes(username) && n < 100; n += 1) username = `${base}${n}`;
+
+  const password = security.generatePassword(14);
+  const created = await users.createStaff({
+    username,
+    displayName: request.name,
+    email: request.email,
+    role: request.role,
+    password,
+  });
+
+  if (!created || !created.ok) {
+    setFlash(res, 'error', (created && created.error) || 'Llogaria nuk u krijua.');
+    return res.redirect(303, '/admin/turne');
+  }
+
+  await shifts.decideRequest(request.id, 'approved', viewUser(req).username, created.user.id);
+  audit('staff.request.approved', { username, role: request.role, by: viewUser(req).username });
+  setFlash(
+    res,
+    'ok',
+    `Llogaria "${username}" u krijua. Fjalëkalimi i përkohshëm: ${password} — ai ndryshohet në hyrjen e parë, dhe email-i ${request.email || '(pa email)'} tani mund të përdorë butonin e Google.`
+  );
+  res.redirect(303, '/admin/turne');
+});
+
+router.post('/turne/kerkesa/:id/refuzo', async (req, res) => {
+  const shifts = require('../store/shifts');
+  const result = await shifts.decideRequest(req.params.id, 'declined', viewUser(req).username);
+  setFlash(res, result.ok ? 'ok' : 'error', result.ok ? 'Kërkesa u refuzua.' : result.error);
+  res.redirect(303, '/admin/turne');
+});
+
+/** Drop the positions of one shift, keep its summary. */
+router.post('/turne/:id/harro', async (req, res) => {
+  const shifts = require('../store/shifts');
+  await shifts.forgetShift(req.params.id, viewUser(req).username);
+  setFlash(res, 'ok', 'Pozicionet e ndërrimit u fshinë. Përmbledhja mbeti.');
+  res.redirect(303, '/admin/turne');
+});
+
+/* --------------------------------------------------------------- outbox */
+
+router.get('/email', (req, res) => {
+  const mail = require('../mail');
+  /* The last diagnostic and the last test result are read back from the flash
+     cookie rather than made part of the URL: a mail host's error text belongs
+     to this screen, and a redirect keeps the POST from being replayed on
+     refresh. */
+  const diag = takeOnce(req, 'mailDiag');
+  const testResult = takeOnce(req, 'mailTest');
+  renderAdmin(req, res, views.outboxPage, {
+    messages: mail.recent(100),
+    configured: mail.isConfigured(),
+    diagnostic: diag || null,
+    testResult: testResult || null,
+    /* A From address on a different domain from the mailbox is the most common
+       way order mail ends up rewritten or in spam, and it is invisible until a
+       customer says they got nothing. Say it here, where the settings are. */
+    fromWarning: mail.fromWarning(),
+  });
+});
+
+/* Check the connection without sending anything. */
+router.post('/email/kontrollo', async (req, res) => {
+  const mail = require('../mail');
+  let result;
+  try {
+    result = await mail.verify();
+  } catch (error) {
+    result = { ok: false, reason: 'threw', message: String(error.message || error).slice(0, 300) };
+  }
+  setOnce(req, res, 'mailDiag', result);
+  res.redirect(303, '/admin/email');
+});
+
+/* Send one message, to the shop's own inbox only. */
+router.post('/email/testo', async (req, res) => {
+  const mail = require('../mail');
+  let result;
+  try {
+    result = await mail.sendTest(viewUser(req).username);
+  } catch (error) {
+    result = { ok: false, error: String(error.message || error).slice(0, 300) };
+  }
+  setOnce(req, res, 'mailTest', result);
+  res.redirect(303, '/admin/email');
+});
+
 router.get('/mesazhet', (req, res) => {
   const localeFilter = ['sq', 'en', 'de'].includes(String(req.query.gjuha || ''))
     ? String(req.query.gjuha)
@@ -537,6 +1097,138 @@ router.post('/cilesimet', async (req, res) => {
 });
 
 /* --------------------------------------------------------------- account */
+
+/* ---------------------------------------------------- two-factor enrolment */
+
+router.get('/siguria', async (req, res) => {
+  const user = db.read().users.find((u) => u.id === req.user.id);
+  if (!user) return res.redirect(303, '/admin');
+
+  /* A pending secret is generated once and kept until the first code proves the
+     app was set up correctly. Writing a secret straight to the account would
+     leave it enrolled even if the visitor never scanned the QR — and then they
+     would be locked out of their own shop. */
+  let pending = user.totpSecretPending;
+  if (!user.totpSecret && !pending) {
+    pending = totp.generateSecret();
+    await db.mutate((s) => {
+      const target = s.users.find((u) => u.id === user.id);
+      if (target) target.totpSecretPending = pending;
+    });
+  }
+
+  renderAdmin(req, res, views.securityPage, {
+    enabled: Boolean(user.totpSecret),
+    enrolledAt: user.totpEnrolledAt || '',
+    secret: pending || '',
+    otpauth: pending ? totp.otpauthUrl({ secret: pending, account: user.username }) : '',
+    recoveryLeft: (user.recoveryCodes || []).length,
+    devices: store.listDevices(user.id),
+    pending: store.listPendingApprovals().filter((item) => item.userId === user.id),
+    currentDeviceId: (() => {
+      const token = req.cookies?.[config.session.deviceCookieName];
+      const match = store.findTrustedDevice(token);
+      return match ? match.id : '';
+    })(),
+  });
+});
+
+router.post('/siguria/aktivizo', async (req, res) => {
+  const user = db.read().users.find((u) => u.id === req.user.id);
+  if (!user || !user.totpSecretPending) return res.redirect(303, '/admin/siguria');
+
+  const typed = String(req.body.code || '').replace(/\D/g, '');
+  if (!totp.verify(user.totpSecretPending, typed)) {
+    setFlash(res, 'error', 'Kodi nuk është i saktë. Provojeni kodin më të fundit.');
+    return res.redirect(303, '/admin/siguria');
+  }
+
+  const recoveryCodes = totp.generateRecoveryCodes(8);
+  await db.mutate((s) => {
+    const target = s.users.find((u) => u.id === user.id);
+    if (!target) return;
+    target.totpSecret = target.totpSecretPending;
+    target.totpSecretPending = '';
+    target.totpEnrolledAt = db.nowIso();
+    target.recoveryCodes = recoveryCodes.map((code) => totp.hashRecoveryCode(code));
+    db.logAudit(s, 'admin', 'auth.2fa-enabled', target.username);
+  });
+
+  /* Shown once, never again: the store keeps only hashes. */
+  renderAdmin(req, res, views.securityPage, {
+    enabled: true,
+    enrolledAt: db.nowIso(),
+    secret: '',
+    otpauth: '',
+    recoveryCodes,
+    recoveryLeft: recoveryCodes.length,
+    devices: store.listDevices(user.id),
+    currentDeviceId: '',
+    flash: { type: 'ok', message: 'Verifikimi me dy hapa u aktivizua.' },
+  });
+});
+
+/**
+ * Approve a device that is waiting.
+ *
+ * Deliberately reachable only from a signed-in session: the person clicking this
+ * already holds a trusted device. The waiting browser then collects its cookie
+ * on its next attempt at the verification page.
+ */
+router.post('/siguria/pritje/:id', ratelimit.loginLimiter(), async (req, res) => {
+  const challenge = store.getChallenge(req.params.id);
+  if (!challenge || !challenge.needsApproval || challenge.userId !== req.user.id) {
+    setFlash(res, 'error', 'Kërkesa ka skaduar. Ajo pajisje duhet të hyjë përsëri.');
+    return res.redirect(303, '/admin/siguria');
+  }
+
+  await devices.recordApprovedDevice({
+    userId: challenge.userId,
+    challengeId: challenge.id,
+    userAgent: challenge.userAgent,
+    ip: challenge.ip,
+  });
+  audit('auth.device.approved', { username: req.user.username, challenge: challenge.id });
+  setFlash(res, 'ok', 'Pajisja u aprovua. Ajo do të hyjë në provën e radhës.');
+  res.redirect(303, '/admin/siguria');
+});
+
+router.post('/siguria/caktivizo', async (req, res) => {
+  const user = db.read().users.find((u) => u.id === req.user.id);
+  if (!user) return res.redirect(303, '/admin');
+  /* Turning it off needs the current password: an attacker at an open session
+     should not be able to quietly remove the second factor. */
+  if (!security.verifyPassword(String(req.body.password || ''), user.passwordHash)) {
+    setFlash(res, 'error', 'Fjalëkalimi nuk është i saktë.');
+    return res.redirect(303, '/admin/siguria');
+  }
+  await db.mutate((s) => {
+    const target = s.users.find((u) => u.id === user.id);
+    if (!target) return;
+    target.totpSecret = '';
+    target.totpSecretPending = '';
+    target.totpEnrolledAt = '';
+    target.recoveryCodes = [];
+    db.logAudit(s, 'admin', 'auth.2fa-disabled', target.username);
+  });
+  setFlash(res, 'ok', 'Verifikimi me dy hapa u çaktivizua.');
+  res.redirect(303, '/admin/siguria');
+});
+
+/* ------------------------------------------------------- device management */
+
+router.post('/siguria/pajisjet/:id', async (req, res) => {
+  const { password = '' } = req.body;
+  const user = db.read().users.find((u) => u.id === req.user.id);
+  /* Removing a device lowers the bar for getting in, so it costs a password. */
+  if (!user || !security.verifyPassword(String(password), user.passwordHash)) {
+    setFlash(res, 'error', 'Fjalëkalimi nuk është i saktë.');
+    return res.redirect(303, '/admin/siguria');
+  }
+  const result = await store.revokeDevice(req.params.id);
+  setFlash(res, result.ok ? 'ok' : 'error', result.ok ? 'Pajisja u hoq.' : result.error);
+  res.redirect(303, '/admin/siguria');
+});
 
 router.get('/llogaria', (req, res) => {
   renderAdmin(req, res, views.accountPage, {});

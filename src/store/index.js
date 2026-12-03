@@ -18,6 +18,10 @@
  *   catalog.js   categories and their counts
  *   settings.js  shop settings, the message inbox, dashboard counters
  *   quality.js   duplicate barcodes and missing photos, for the dashboard
+ *   orders.js    carts, priced server-side, and their status history
+ *   devices.js   remembered admin devices, so a known browser skips the challenge
+ *   challenges.js half-finished logins: waiting on a code or on approval
+ *   shifts.js    courier duty: the shift, its stops, its proof photos
  */
 
 const users = require('./users');
@@ -25,6 +29,10 @@ const products = require('./products');
 const catalog = require('./catalog');
 const settings = require('./settings');
 const quality = require('./quality');
+const orders = require('./orders');
+const devices = require('./devices');
+const challenges = require('./challenges');
+const shifts = require('./shifts');
 
 module.exports = {
   ...users,
@@ -32,4 +40,8 @@ module.exports = {
   ...catalog,
   ...settings,
   ...quality,
+  ...orders,
+  ...devices,
+  ...challenges,
+  ...shifts,
 };

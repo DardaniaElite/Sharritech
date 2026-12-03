@@ -45,6 +45,14 @@ const config = {
     ttlMs: int(process.env.SESSION_TTL_HOURS, 24 * 7) * 60 * 60 * 1000,
     cookieName: process.env.SESSION_COOKIE || 'sharritech_sid',
     secure: bool(process.env.COOKIE_SECURE, IS_PROD),
+    /* Remembers this browser so a known device skips the challenge. Separate
+       from the session cookie on purpose: signing out must not make the shop
+       forget the device, or every sign-in would ask for a code again. */
+    deviceCookieName: process.env.DEVICE_COOKIE || 'sharritech_dev',
+    deviceTtlMs: int(process.env.DEVICE_TTL_DAYS, 180) * 24 * 60 * 60 * 1000,
+    /* Holds a half-authenticated login between the password step and the code
+       step. Ten minutes, and it carries no identity of its own. */
+    challengeCookieName: process.env.CHALLENGE_COOKIE || 'sharritech_chl',
   },
 
   admin: {
@@ -86,6 +94,9 @@ const config = {
     // only stops one address hammering the endpoint across many usernames.
     login: int(process.env.RATE_LIMIT_LOGIN, 50),
     form: int(process.env.RATE_LIMIT_FORM, 8),
+    // An order writes a record a human then has to act on, so the budget is
+    // generous enough for a household and tight enough to stop a script.
+    order: int(process.env.RATE_LIMIT_ORDER, 10),
     search: int(process.env.RATE_LIMIT_SEARCH, 60),
   },
 
@@ -98,6 +109,47 @@ const config = {
     maxPixels: int(process.env.MAX_IMAGE_PIXELS, 40_000_000),
     // Sharp-free validation: we sniff magic numbers instead of trusting mimetypes.
     allowed: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'],
+  },
+
+  /* Outgoing email.
+     Empty SMTP_HOST means "log it instead": every message is still rendered and
+     recorded, so nothing is lost and the shop can see what it would have sent
+     before committing to real credentials. */
+  mail: {
+    host: process.env.SMTP_HOST || '',
+    port: int(process.env.SMTP_PORT, 587),
+    /* true for 465 (implicit TLS), false for 587 (STARTTLS). Defaulting to
+       secure-for-465 rather than a flat false, because a half-configured
+       mailbox that sends plaintext is worse than one that fails. */
+    secure: bool(process.env.SMTP_SECURE, int(process.env.SMTP_PORT, 587) === 465),
+    user: process.env.SMTP_USER || '',
+    pass: process.env.SMTP_PASS || '',
+    from: process.env.MAIL_FROM || '',
+    /* Where a copy of every order goes, so the shop sees a sale even if the
+       customer mistyped their address. Falls back to the shop's public email. */
+    ordersTo: process.env.MAIL_ORDERS_TO || '',
+  },
+
+  /* "Continue with Google". Both values come from a Google Cloud OAuth client.
+     Empty means the button is not rendered at all: an OAuth flow that cannot
+     complete is worse than no button. */
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID || '',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+    get enabled() {
+      return Boolean(this.clientId && this.clientSecret);
+    },
+  },
+
+  /* "Continue with Microsoft", for the owner's @outlook.com address and for a
+     shop that signs in with a work account. Same rule as Google: no pair of
+     values, no button. */
+  microsoft: {
+    clientId: process.env.MICROSOFT_CLIENT_ID || '',
+    clientSecret: process.env.MICROSOFT_CLIENT_SECRET || '',
+    get enabled() {
+      return Boolean(this.clientId && this.clientSecret);
+    },
   },
 
   defaults: {

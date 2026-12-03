@@ -11,7 +11,7 @@ const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { makeSandbox, Client, csrfFrom } = require('./helpers');
+const { makeSandbox, Client, csrfFrom, signIn } = require('./helpers');
 
 const dir = makeSandbox();
 process.env.LOG_DIR = ''; // keep test output clean
@@ -42,12 +42,7 @@ after(() => {
 
 async function loggedIn() {
   const client = new Client(base);
-  const page = await client.get('/admin/login');
-  await client.post('/admin/login', {
-    _csrf: csrfFrom(page.text),
-    username: 'admin',
-    password: 'TestAdmin12345',
-  });
+  await signIn(client);
   return client;
 }
 

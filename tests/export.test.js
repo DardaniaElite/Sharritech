@@ -54,24 +54,133 @@ function extractFunction(name) {
 
 /* staticNotice() calls escapeHtml(), so they must share one scope: pulling a
    function out on its own would leave that reference undefined. */
-const { escapeHtml, staticNotice } = loadFunctions(['escapeHtml', 'staticNotice']);
+const { escapeHtml, staticNotice, checkoutNotice, accountNotice, localeFiles } = (() => {
+  const pieces = ['escapeHtml', 'staticNotice', 'checkoutNotice', 'accountNotice', 'localeFiles'].map(
+    extractFunction
+  );
+  const factory = new Function(
+    'SHOP_EMAIL',
+    `${pieces.join('\n')}\nreturn { escapeHtml, staticNotice, checkoutNotice, accountNotice, localeFiles };`
+  );
+  return factory('info@sharritech.com');
+})();
+
+/* rewriteUrls() closes over BASE, MEDIA_ROOT and SHOP_EMAIL. Building it through
+   Function() with those as parameters exercises the real transform without a
+   full build, which is what makes these tests fast enough to run on every
+   commit. */
+const rewrite = (() => {
+  const source = extractFunction('rewriteUrls');
+  const factory = new Function(
+    'BASE',
+    'MEDIA_ROOT',
+    'SHOP_EMAIL',
+    'escapeHtml',
+    'staticNotice',
+    'checkoutNotice',
+    'accountNotice',
+    'localeFiles',
+    `${source}\nreturn rewriteUrls;`
+  );
+  /* The build also moves photo URLs from /uploads/ to /media/ right after the
+     rewrite (toMedia in build-static.js), so a test that skips that step is not
+     testing what ships. */
+  const toMedia = (markup) => markup.split('/uploads/').join('/media/');
+  return (markup, locale = 'sq') =>
+    toMedia(
+      factory(
+        '',
+        'media',
+        'info@sharritech.com',
+        escapeHtml,
+        staticNotice,
+        checkoutNotice,
+        accountNotice,
+        localeFiles
+      )(markup, locale)
+    );
+})();
+
+describe('static export: account links', () => {
+  /* Accounts live on the server, so /llogaria has no file behind it here. Every
+     page carries that link in its header, so leaving it alone meant 789 broken
+     links — the build refused the export, which is how this was found. */
+  test('the header account link points at a file that exists', () => {
+    const out = rewrite('<a class="icon-btn account-btn" href="/llogaria">x</a>');
+    assert.match(out, /href="\/porosit\.html"/);
+  });
+
+  test('a translated page links to its own language', () => {
+    const out = rewrite('<a href="/llogaria?lang=de">x</a>', 'de');
+    assert.match(out, /porosit-de\.html/);
+  });
+
+  test('the already-suffixed spelling is caught too', () => {
+    /* By the time this rule runs, the generic rewrite has turned the URL into a
+       language-suffixed file name. Missing that spelling is the bug that made
+       the first two attempts fail silently. */
+    const out = rewrite('<a href="/llogaria-en.html">x</a>', 'en');
+    assert.match(out, /porosit-en\.html/);
+  });
+
+  test('the checkout page says why the form cannot be sent here', () => {
+    const out = rewrite('<form class="checkout-layout" action="/porosit" data-static-checkout>');
+    assert.match(out, /Llogaritë dhe porositë online/);
+  });
+});
 
 describe('static export: enquiry form', () => {
   test('a POST form is rewritten so a static host does not answer 405', () => {
     /* This is the defect: GitHub Pages has no method handler, so a POST to a
        .html file is rejected with 405 Method Not Allowed. A visitor filled in
-       the enquiry form, pressed Send, and the request died. */
-    const rule = SOURCE.match(/\.replace\(\/<form\(\[\^>\]\*\?\)[\s\S]*?\}\)\n/);
-    assert.ok(rule, 'the form-method rewrite rule is gone');
-    assert.match(rule[0], /method="get"/);
-    assert.match(rule[0], /data-static-contact/);
+       the enquiry form, pressed Send, and the request died.
+
+       Asserted on the transformed markup rather than on the rule's source: the
+       previous version matched a regex literal in build-static.js, so a
+       behaviourally identical rewrite failed the test. */
+    const out = rewrite('<form method="post" action="/kontakt"><input></form>');
+    assert.match(out, /method="get"/);
+    assert.doesNotMatch(out, /method="post"/);
+    assert.match(out, /data-static-contact/);
+    assert.doesNotMatch(out, /action="\/kontakt"/, 'the action still points at a server');
+  });
+
+  test('the checkout form is marked as an order, not as an enquiry', () => {
+    /* The checkout form also posts. It must not be given the enquiry treatment:
+       site.js turns its Send into an order email, and the notice it gets says
+       so. It also must not keep an action, or a static host turns the order
+       into a search of the catalogue — which is exactly what happened. */
+    const out = rewrite(
+      '<form class="checkout-layout" action="/porosit" method="post" data-checkout-form>' +
+        '<input name="name"></form>'
+    );
+    assert.match(out, /method="get"/);
+    assert.match(out, /data-static-checkout/);
+    assert.match(out, /data-shop-email="info@sharritech\.com"/);
+    assert.doesNotMatch(out, /data-static-contact/);
+    assert.doesNotMatch(out, /data-static-search-target/, 'the order form would search instead');
+    assert.doesNotMatch(out, /action=/);
+    assert.match(out, /class="static-notice"/);
+  });
+
+  test('an order notice and an enquiry notice do not say the same thing', () => {
+    /* "This form cannot be sent" is true of the enquiry form and false of the
+       order form, which becomes an email. Confusing the two told visitors their
+       order had gone nowhere. */
+    for (const locale of ['sq', 'en', 'de']) {
+      assert.notEqual(checkoutNotice(locale), staticNotice(locale));
+      /* The shop's address, not a domain: it moved from the Hostinger mailbox to
+         the Outlook one, and this test is about the notice carrying a way to
+         reach the shop, not about which mailbox that is. */
+      assert.match(checkoutNotice(locale), /[\w.+-]+@[\w-]+\.[a-z.]+/);
+    }
   });
 
   test('the notice says the form cannot be sent, in all three languages', () => {
     for (const locale of ['sq', 'en', 'de']) {
       const notice = staticNotice(locale);
       assert.ok(notice.length > 40, `${locale} notice is too short to be useful`);
-      assert.match(notice, /sharritech\.com/, `${locale} notice gives no fallback address`);
+      assert.match(notice, /[\w.+-]+@[\w-]+\.[a-z.]+/, `${locale} notice gives no fallback address`);
     }
   });
 
@@ -243,5 +352,53 @@ describe('static export: the committed root export is not stale', () => {
        without a server. Neither belongs in the export. */
     assert.doesNotMatch(index, /method="post"/i);
     assert.doesNotMatch(index, /name="_csrf"/);
+  });
+});
+
+describe('static export: URL rewriting', () => {
+  /* These three rules each shipped a bug that only showed on the published
+     site, because every test rendered the app and never looked at the file
+     Pages serves. */
+
+  test('a script-readable URL attribute is rewritten, not left for the server', () => {
+    /* data-url is what the saved-items heart stores; data-compare-url is where
+       a full comparison redirects. Left as "/produkt/x" they 404 on a static
+       host: there is no router to add .html. */
+    const out = rewrite('<i data-url="/produkt/a" data-compare-url="/krahaso" data-image="/uploads/a.webp">');
+    assert.match(out, /data-url="\/produkt\/a\.html"/);
+    assert.match(out, /data-compare-url="\/krahaso\.html"/);
+    assert.match(out, /data-image="\/media\/a\.webp"/);
+  });
+
+  test('one attribute value never swallows the one after it', () => {
+    /* A product page puts several data-* attributes inside one <button>. An
+       earlier rule matched from the first value to the tag's closing ">", so
+       rewriting data-url consumed the data-compare-url that followed it, and a
+       header link consumed the whole toolbar below it. */
+    const out = rewrite(
+      '<button data-url="/produkt/a?lang=de" data-price="12" data-compare-url="/krahaso?lang=de">'
+    );
+    assert.match(out, /data-url="\/produkt\/a-de\.html"/);
+    assert.match(out, /data-compare-url="\/krahaso-de\.html"/);
+    assert.doesNotMatch(out, /\?lang=/, 'a language query survived the rewrite');
+  });
+
+  test('a second query parameter survives the language rewrite', () => {
+    /* "/produkte?lang=de&sort=newest" must keep the sort order: the sibling
+       file is a real page, and dropping the tail silently reset the visitor's
+       choice. */
+    assert.equal(
+      rewrite('<a href="/produkte?lang=de&sort=newest">x</a>', 'de'),
+      '<a href="/produkte-de.html?sort=newest">x</a>'
+    );
+    assert.equal(
+      rewrite('<a href="/kontakt?lang=de&produkt=ABC">x</a>', 'de'),
+      '<a href="/kontakt-de.html?produkt=ABC">x</a>'
+    );
+  });
+
+  test('the home page and a bare route both resolve to a file', () => {
+    assert.equal(rewrite('<a href="/?lang=en">x</a>', 'en'), '<a href="/index-en.html">x</a>');
+    assert.equal(rewrite('<a href="/te-preferuar?lang=de">x</a>', 'de'), '<a href="/te-preferuar-de.html">x</a>');
   });
 });

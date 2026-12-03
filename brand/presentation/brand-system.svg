@@ -1,0 +1,261 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1292" height="1470" viewBox="0 0 1292 1470">
+  <rect width="1292" height="1470" fill="#ffffff"/>
+
+  <g font-family="Inter, Helvetica, Arial, sans-serif">
+    <text x="28" y="52" font-size="11" letter-spacing="4.4" fill="#8a99ad" font-weight="600">SHARRITECH — BRAND SYSTEM</text>
+    <text x="28" y="90" font-size="27" font-weight="700" fill="#0b1120" letter-spacing="-0.6">Colour, type and the rules that hold them</text>
+  </g>
+
+  <line x1="634" y1="120" x2="634" y2="1380" stroke="#e3e8ef"/>
+
+  <!-- 01 colour -->
+  <g font-family="Inter, Helvetica, Arial, sans-serif">
+    <text x="28" y="148" font-size="10.5" font-weight="700" fill="#0a7ea4" letter-spacing="2">01 — COLOUR</text>
+    <text x="28" y="176" font-size="15" font-weight="700" fill="#0b1120">Two neutrals, one accent</text>
+    <text x="28" y="197" font-size="11.5" fill="#64748b">A dark, a light, and one technology accent. No second accent competes with the crossbar.</text>
+  </g>
+  <g>
+      <!-- A light swatch on white is an invisible swatch: every cell gets a
+           border, and the two lightest get an inset hairline too. -->
+      <rect x="28" y="226" width="128" height="60" rx="9" fill="#0b1120" stroke="#c7d2e0"/>
+      <text x="28" y="304" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0b1120">Graphite</text>
+      <text x="28" y="319" font-family="monospace" font-size="9" fill="#94a3b8">#0B1120 · ink-900</text>
+    </g><g>
+      <!-- A light swatch on white is an invisible swatch: every cell gets a
+           border, and the two lightest get an inset hairline too. -->
+      <rect x="176" y="226" width="128" height="60" rx="9" fill="#070d18" stroke="#c7d2e0"/>
+      <text x="176" y="304" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0b1120">Midnight</text>
+      <text x="176" y="319" font-family="monospace" font-size="9" fill="#94a3b8">#070D18 · ink-950</text>
+    </g><g>
+      <!-- A light swatch on white is an invisible swatch: every cell gets a
+           border, and the two lightest get an inset hairline too. -->
+      <rect x="324" y="226" width="128" height="60" rx="9" fill="#1e2a42" stroke="#c7d2e0"/>
+      <text x="324" y="304" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0b1120">Slate</text>
+      <text x="324" y="319" font-family="monospace" font-size="9" fill="#94a3b8">#1E2A42 · ink-700</text>
+    </g><g>
+      <!-- A light swatch on white is an invisible swatch: every cell gets a
+           border, and the two lightest get an inset hairline too. -->
+      <rect x="472" y="226" width="128" height="60" rx="9" fill="#465873" stroke="#c7d2e0"/>
+      <text x="472" y="304" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0b1120">Steel</text>
+      <text x="472" y="319" font-family="monospace" font-size="9" fill="#94a3b8">#465873 · ink-500</text>
+    </g><g>
+      <!-- A light swatch on white is an invisible swatch: every cell gets a
+           border, and the two lightest get an inset hairline too. -->
+      <rect x="28" y="344" width="128" height="60" rx="9" fill="#dde4ec" stroke="#c7d2e0"/>
+      <text x="28" y="422" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0b1120">Mist</text>
+      <text x="28" y="437" font-family="monospace" font-size="9" fill="#94a3b8">#DDE4EC · ink-100</text>
+    </g><g>
+      <!-- A light swatch on white is an invisible swatch: every cell gets a
+           border, and the two lightest get an inset hairline too. -->
+      <rect x="176" y="344" width="128" height="60" rx="9" fill="#f2f5f9" stroke="#c7d2e0"/>
+      <text x="176" y="422" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0b1120">Paper</text>
+      <text x="176" y="437" font-family="monospace" font-size="9" fill="#94a3b8">#F2F5F9 · ink-50</text>
+    </g><g>
+      <!-- A light swatch on white is an invisible swatch: every cell gets a
+           border, and the two lightest get an inset hairline too. -->
+      <rect x="324" y="344" width="128" height="60" rx="9" fill="#0a7ea4" stroke="#c7d2e0"/>
+      <text x="324" y="422" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0b1120">Tech cyan</text>
+      <text x="324" y="437" font-family="monospace" font-size="9" fill="#94a3b8">#0A7EA4 · mark-accent</text>
+    </g><g>
+      <!-- A light swatch on white is an invisible swatch: every cell gets a
+           border, and the two lightest get an inset hairline too. -->
+      <rect x="472" y="344" width="128" height="60" rx="9" fill="#38b6df" stroke="#c7d2e0"/>
+      <text x="472" y="422" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0b1120">Cyan bright</text>
+      <text x="472" y="437" font-family="monospace" font-size="9" fill="#94a3b8">#38B6DF · mark-accent-dark</text>
+    </g>
+
+  <text x="28" y="470" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0b1120">Accent scale — hue 207, extended for UI states</text>
+  <g>
+      <rect x="28" y="486" width="54" height="42" rx="7" fill="#eef6fd"/>
+      <text x="28" y="544" font-family="monospace" font-size="8.5" fill="#94a3b8">50</text>
+    </g><g>
+      <rect x="87" y="486" width="54" height="42" rx="7" fill="#d6eafb"/>
+      <text x="87" y="544" font-family="monospace" font-size="8.5" fill="#94a3b8">100</text>
+    </g><g>
+      <rect x="146" y="486" width="54" height="42" rx="7" fill="#b0d7f6"/>
+      <text x="146" y="544" font-family="monospace" font-size="8.5" fill="#94a3b8">200</text>
+    </g><g>
+      <rect x="205" y="486" width="54" height="42" rx="7" fill="#79bced"/>
+      <text x="205" y="544" font-family="monospace" font-size="8.5" fill="#94a3b8">300</text>
+    </g><g>
+      <rect x="264" y="486" width="54" height="42" rx="7" fill="#3f9ce0"/>
+      <text x="264" y="544" font-family="monospace" font-size="8.5" fill="#94a3b8">400</text>
+    </g><g>
+      <rect x="323" y="486" width="54" height="42" rx="7" fill="#1780ce"/>
+      <text x="323" y="544" font-family="monospace" font-size="8.5" fill="#94a3b8">500</text>
+    </g><g>
+      <rect x="382" y="486" width="54" height="42" rx="7" fill="#0d6ecb"/>
+      <text x="382" y="544" font-family="monospace" font-size="8.5" fill="#94a3b8">600</text>
+    </g><g>
+      <rect x="441" y="486" width="54" height="42" rx="7" fill="#0b5aa6"/>
+      <text x="441" y="544" font-family="monospace" font-size="8.5" fill="#94a3b8">700</text>
+    </g><g>
+      <rect x="500" y="486" width="54" height="42" rx="7" fill="#0c4a84"/>
+      <text x="500" y="544" font-family="monospace" font-size="8.5" fill="#94a3b8">800</text>
+    </g><g>
+      <rect x="559" y="486" width="54" height="42" rx="7" fill="#0d3d6b"/>
+      <text x="559" y="544" font-family="monospace" font-size="8.5" fill="#94a3b8">900</text>
+    </g>
+
+  <text x="28" y="592" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0b1120">Verified pairings — WCAG 2.1</text>
+  <g>
+      <rect x="28" y="602" width="22" height="22" rx="4" fill="#ffffff" stroke="#dde4ec"/>
+      <text x="60" y="618" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#465873">Text #0b1120 on #ffffff</text>
+      <text x="448" y="618" font-family="monospace" font-size="11.5" fill="#0b1120">18.83:1</text>
+      <text x="520" y="618" font-family="Inter, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#0a7ea4">AA</text>
+    </g><g>
+      <rect x="28" y="631" width="22" height="22" rx="4" fill="#ffffff" stroke="#dde4ec"/>
+      <text x="60" y="647" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#465873">Muted #465873 on #ffffff</text>
+      <text x="448" y="647" font-family="monospace" font-size="11.5" fill="#0b1120">7.23:1</text>
+      <text x="520" y="647" font-family="Inter, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#0a7ea4">AA</text>
+    </g><g>
+      <rect x="28" y="660" width="22" height="22" rx="4" fill="#0d6ecb" stroke="#dde4ec"/>
+      <text x="60" y="676" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#465873">White on #0d6ecb — buttons</text>
+      <text x="448" y="676" font-family="monospace" font-size="11.5" fill="#0b1120">5.11:1</text>
+      <text x="520" y="676" font-family="Inter, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#0a7ea4">AA</text>
+    </g><g>
+      <rect x="28" y="689" width="22" height="22" rx="4" fill="#f2f5f9" stroke="#dde4ec"/>
+      <text x="60" y="705" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#465873">#0d6ecb on #f2f5f9</text>
+      <text x="448" y="705" font-family="monospace" font-size="11.5" fill="#0b1120">4.67:1</text>
+      <text x="520" y="705" font-family="Inter, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#0a7ea4">AA</text>
+    </g><g>
+      <rect x="28" y="718" width="22" height="22" rx="4" fill="#ffffff" stroke="#dde4ec"/>
+      <text x="60" y="734" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#465873">Logo accent #0a7ea4 on white</text>
+      <text x="448" y="734" font-family="monospace" font-size="11.5" fill="#0b1120">4.63:1</text>
+      <text x="520" y="734" font-family="Inter, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#0a7ea4">AA</text>
+    </g><g>
+      <rect x="28" y="747" width="22" height="22" rx="4" fill="#070d18" stroke="#dde4ec"/>
+      <text x="60" y="763" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#465873">#38b6df on #070d18</text>
+      <text x="448" y="763" font-family="monospace" font-size="11.5" fill="#0b1120">8.27:1</text>
+      <text x="520" y="763" font-family="Inter, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#0a7ea4">AA</text>
+    </g>
+
+  <!-- 04 motion -->
+  <g font-family="Inter, Helvetica, Arial, sans-serif">
+    <text x="28" y="830" font-size="10.5" font-weight="700" fill="#0a7ea4" letter-spacing="2">04 — MOTION</text>
+    <text x="28" y="858" font-size="15" font-weight="700" fill="#0b1120">Drawn, not decorated</text>
+    <g transform="translate(0 886)">
+      <circle cx="4" cy="-4" r="2.2" fill="#0a7ea4"/>
+      <text x="18" y="0" font-size="11.5" fill="#465873">The ridge draws itself along its own 60.53-unit length.</text>
+    </g><g transform="translate(0 912)">
+      <circle cx="4" cy="-4" r="2.2" fill="#0a7ea4"/>
+      <text x="18" y="0" font-size="11.5" fill="#465873">The crossbar arrives from the left, ahead of the ridge.</text>
+    </g><g transform="translate(0 938)">
+      <circle cx="4" cy="-4" r="2.2" fill="#0a7ea4"/>
+      <text x="18" y="0" font-size="11.5" fill="#465873">The wordmark rises 6 units and settles. Total 2.4 s.</text>
+    </g><g transform="translate(0 964)">
+      <circle cx="4" cy="-4" r="2.2" fill="#0a7ea4"/>
+      <text x="18" y="0" font-size="11.5" fill="#465873">Nothing loops, nothing glows, nothing bounces.</text>
+    </g><g transform="translate(0 990)">
+      <circle cx="4" cy="-4" r="2.2" fill="#0a7ea4"/>
+      <text x="18" y="0" font-size="11.5" fill="#465873">prefers-reduced-motion — the logo is simply present.</text>
+    </g>
+  </g>
+
+  <!-- 05 the symbol -->
+  <g font-family="Inter, Helvetica, Arial, sans-serif">
+    <text x="28" y="1060" font-size="10.5" font-weight="700" fill="#0a7ea4" letter-spacing="2">05 — THE SYMBOL</text>
+    <text x="28" y="1088" font-size="15" font-weight="700" fill="#0b1120">One line, two letters</text>
+    <text x="28" y="1114" font-size="11.5" fill="#465873">Six points: a mountain, and the T of Tech, drawn without lifting the pen.</text><text x="28" y="1138" font-size="11.5" fill="#465873">The ridge is Sharri — the shop in Komoran and Llapushnik.</text><text x="28" y="1162" font-size="11.5" fill="#465873">The crossbar sits under the crest, where a T's bar belongs.</text><text x="28" y="1186" font-size="11.5" fill="#465873">It is the only element in the accent colour, which is why the mark</text><text x="28" y="1210" font-size="11.5" fill="#465873">still reads when the ridge is the only other thing on screen.</text>
+    <text x="28" y="1260" font-size="11" fill="#94a3b8">Carried forward from the original Sharri Center logo, in which the S was already a mountain.</text>
+  </g>
+
+  <!-- 02 typography -->
+  <g font-family="Inter, Helvetica, Arial, sans-serif">
+    <text x="668" y="148" font-size="10.5" font-weight="700" fill="#0a7ea4" letter-spacing="2">02 — TYPOGRAPHY</text>
+    <text x="668" y="176" font-size="15" font-weight="700" fill="#0b1120">Inter, variable</text>
+    <text x="668" y="197" font-size="11.5" fill="#64748b">Latin Extended: ë, ç, ä, ö, ü, ß, € — every character the shop sells in.</text>
+  </g>
+  <g>
+      <text x="668" y="226" font-family="monospace" font-size="9" fill="#94a3b8">DISPLAY · 44px · 700 · -0.025em</text>
+      <text x="668" y="274.12" font-family="Inter, Helvetica, Arial, sans-serif" font-size="38" font-weight="700"
+            letter-spacing="-0.025em" fill="#0b1120">Pajisje për shtëpinë tuaj</text>
+    </g><g>
+      <text x="668" y="300" font-family="monospace" font-size="9" fill="#94a3b8">HEADING 1 · 30px · 700 · -0.02em</text>
+      <text x="668" y="342.2" font-family="Inter, Helvetica, Arial, sans-serif" font-size="30" font-weight="700"
+            letter-spacing="-0.02em" fill="#0b1120">Frigoriferë dhe ngrirës</text>
+    </g><g>
+      <text x="668" y="374" font-family="monospace" font-size="9" fill="#94a3b8">HEADING 2 · 21px · 650 · -0.015em</text>
+      <text x="668" y="409.54" font-family="Inter, Helvetica, Arial, sans-serif" font-size="21" font-weight="650"
+            letter-spacing="-0.015em" fill="#0b1120">Transporti dhe kthimi</text>
+    </g><g>
+      <text x="668" y="448" font-family="monospace" font-size="9" fill="#94a3b8">BODY · 15px · 400 · 0</text>
+      <text x="668" y="479.1" font-family="Inter, Helvetica, Arial, sans-serif" font-size="15" font-weight="400"
+            letter-spacing="0" fill="#0b1120">Dërgojmë brenda 1–3 ditëve pune në të gjithë Kosovën.</text>
+    </g><g>
+      <text x="668" y="522" font-family="monospace" font-size="9" fill="#94a3b8">LABEL · 12px · 600 · 0.01em</text>
+      <text x="668" y="550.88" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="600"
+            letter-spacing="0.01em" fill="#0b1120">SHT0 — 1 200 €</text>
+    </g><g>
+      <text x="668" y="596" font-family="monospace" font-size="9" fill="#94a3b8">CAPTION · 11px · 500 · 0.08em</text>
+      <text x="668" y="624.14" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="500"
+            letter-spacing="0.08em" fill="#0b1120">ELEKTRONIKË DHE PAJISJE SHTËPIAKE</text>
+    </g>
+
+  <!-- 03 logo rules -->
+  <g font-family="Inter, Helvetica, Arial, sans-serif">
+    <text x="668" y="706" font-size="10.5" font-weight="700" fill="#0a7ea4" letter-spacing="2">03 — LOGO RULES</text>
+  </g>
+  <g transform="translate(668 744)">
+    <rect x="0" y="0" width="196" height="196" fill="#f7fafd" stroke="#b0d7f6" stroke-dasharray="4 4"/>
+    <g transform="translate(76 74)"><g transform="scale(1.75)">
+      <g transform="translate(-1.6 -6)" fill="none" stroke="#0b1120" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 29 L11.4 16.6 L17.8 24.8 L27 10.4 L27 29"/>
+      </g>
+      <rect x="11.4" y="0" width="26" height="4.8" rx="2.4" fill="#0a7ea4"/>
+    </g></g>
+    <text x="224" y="34" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0b1120">Clear space</text>
+    <text x="224" y="56" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#64748b">0.5 × symbol height</text>
+    <text x="224" y="74" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#64748b">on all four sides, and</text>
+    <text x="224" y="92" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#64748b">around the tagline too.</text>
+    <text x="224" y="126" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#0b1120">Minimum size</text>
+    <text x="224" y="148" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#64748b">Symbol 16px high ·</text>
+    <text x="224" y="166" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#64748b">lockup 124px wide.</text>
+    <text x="224" y="196" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#64748b">Below that the saddle</text>
+    <text x="224" y="214" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#64748b">fills in and it becomes</text>
+    <text x="224" y="232" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#64748b">an M.</text>
+  </g>
+  <g transform="translate(668 1010)">
+    <g transform="translate(0 34)"><g transform="scale(0.6299212598425197)">
+      <g transform="translate(-1.6 -6)" fill="none" stroke="#0b1120" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 29 L11.4 16.6 L17.8 24.8 L27 10.4 L27 29"/>
+      </g>
+      <rect x="11.4" y="0" width="26" height="4.8" rx="2.4" fill="#0a7ea4"/>
+    </g></g>
+    <text x="44" y="50" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#465873">16 px</text>
+    <g transform="translate(120 26)"><g transform="scale(0.9448818897637796)">
+      <g transform="translate(-1.6 -6)" fill="none" stroke="#0b1120" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 29 L11.4 16.6 L17.8 24.8 L27 10.4 L27 29"/>
+      </g>
+      <rect x="11.4" y="0" width="26" height="4.8" rx="2.4" fill="#0a7ea4"/>
+    </g></g>
+    <text x="172" y="50" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#465873">24 px</text>
+    <text x="244" y="50" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#94a3b8">favicon · header · avatar</text>
+
+    <!-- The mark at 56 px high, beside the lockup it belongs to. The earlier
+         version drew this tile 92 units tall and labelled it "92 px — full
+         lockup", which was neither 92 px tall nor a lockup. -->
+    <g transform="translate(0 86) scale(2.204724409448819)">
+      <g transform="translate(-1.6 -6)" fill="none" stroke="#0b1120" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 29 L11.4 16.6 L17.8 24.8 L27 10.4 L27 29"/>
+      </g>
+      <rect x="11.4" y="0" width="26" height="4.8" rx="2.4" fill="#0a7ea4"/>
+    </g>
+    <text x="98.9291338582677" y="122" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#465873">56 px symbol</text>
+    <text x="98.9291338582677" y="138" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#94a3b8">signage / app icon scale</text>
+
+    <g transform="translate(0 176)">
+      <g transform="scale(0.6321287559911519)">
+        <g transform="translate(-1.6 -6)" fill="none" stroke="#0b1120" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 29 L11.4 16.6 L17.8 24.8 L27 10.4 L27 29"/>
+        </g>
+        <rect x="11.4" y="0" width="26" height="4.8" rx="2.4" fill="#0a7ea4"/>
+        <g transform="translate(49.01 1.78) scale(0.013601) translate(-72 1585)">
+          <path d="M691 20Q505 20 367-36Q229-92 152-206Q75-320 72-492L411-492Q416-420 450.50-371Q485-322 545.50-297.50Q606-273 687-273Q760-273 813-293Q866-313 894.50-349Q923-385 923-433Q923-476 896.50-506Q870-536 817-559Q764-582 682-600L524-637Q331-681 221-781Q111-881 111-1049Q111-1187 186-1291Q261-1395 391.50-1452.50Q522-1510 691-1510Q864-1510 991-1451.50Q1118-1393 1188-1288.50Q1258-1184 1260-1046L921-1046Q914-1127 855-1172Q796-1217 690-1217Q620-1217 572-1198.50Q524-1180 500-1147.50Q476-1115 476-1073Q476-1027 503-995.50Q530-964 580-943Q630-922 696-907L825-877Q933-854 1017.50-814.50Q1102-775 1160.50-720Q1219-665 1249.50-593Q1280-521 1280-432Q1280-291 1209.50-189.50Q1139-88 1007.50-34Q876 20 691 20M1784-638L1784 0L1435 0L1435-1490L1777-1490L1777-836L1755-836Q1796-969 1883.50-1050.50Q1971-1132 2119-1132Q2236-1132 2323-1080Q2410-1028 2458-933Q2506-838 2506-712L2506 0L2157 0L2157-644Q2157-738 2109-791.50Q2061-845 1975-845Q1919-845 1875.50-820.50Q1832-796 1808-750Q1784-704 1784-638M3017 20Q2910 20 2826.50-16.50Q2743-53 2696-126.50Q2649-200 2649-310Q2649-403 2681.50-467Q2714-531 2772-571Q2830-611 2905-632Q2980-653 3065-660Q3160-668 3218-677.50Q3276-687 3303-706Q3330-725 3330-759L3330-763Q3330-802 3312-829Q3294-856 3260-870Q3226-884 3178-884Q3130-884 3092.50-870Q3055-856 3031-830Q3007-804 2997-769L2681-810Q2703-906 2767.50-978.50Q2832-1051 2936.50-1091.50Q3041-1132 3181-1132Q3285-1132 3375.50-1107.50Q3466-1083 3534-1035.50Q3602-988 3640-918.50Q3678-849 3678-759L3678 0L3350 0L3350-157L3341-157Q3311-99 3264.50-60Q3218-21 3156.50-0.50Q3095 20 3017 20M3123-211Q3182-211 3229.50-235Q3277-259 3305-301Q3333-343 3333-398L3333-505Q3318-497 3295.50-490Q3273-483 3246-477.50Q3219-472 3192-467.50Q3165-463 3140-459Q3089-452 3053-435Q3017-418 2998-391Q2979-364 2979-326Q2979-289 2998-263.50Q3017-238 3049-224.50Q3081-211 3123-211M4226 0L3877 0L3877-1118L4216-1118L4216-914L4228-914Q4258-1025 4327.50-1078.50Q4397-1132 4489-1132Q4513-1132 4539.50-1129Q4566-1126 4588-1120L4588-816Q4563-825 4522.50-829.50Q4482-834 4450-834Q4386-834 4335-805.50Q4284-777 4255-727Q4226-677 4226-610L4226 0M5054 0L4705 0L4705-1118L5044-1118L5044-914L5056-914Q5086-1025 5155.50-1078.50Q5225-1132 5317-1132Q5341-1132 5367.50-1129Q5394-1126 5416-1120L5416-816Q5391-825 5350.50-829.50Q5310-834 5278-834Q5214-834 5163-805.50Q5112-777 5083-727Q5054-677 5054-610L5054 0M5882 0L5533 0L5533-1118L5882-1118L5882 0M5707-1249Q5633-1249 5580-1298.50Q5527-1348 5527-1417Q5527-1487 5580-1536Q5633-1585 5707-1585Q5782-1585 5835-1536.50Q5888-1488 5888-1417Q5888-1347 5835-1298Q5782-1249 5707-1249M6483-1202L6032-1202L6032-1490L7286-1490L7286-1202L6835-1202L6835 0L6483 0L6483-1202M7956 21Q7781 21 7654-48.50Q7527-118 7459.50-247Q7392-376 7392-555Q7392-727 7459.50-857Q7527-987 7651-1059.50Q7775-1132 7943-1132Q8061-1132 8159.50-1095Q8258-1058 8330.50-985.50Q8403-913 8442.50-807Q8482-701 8482-562L8482-474L7516-474L7516-677L8316-677L8153-629Q8153-707 8129.50-763Q8106-819 8060-849Q8014-879 7946-879Q7878-879 7831-848.50Q7784-818 7759.50-763.50Q7735-709 7735-636L7735-490Q7735-404 7763.50-346.50Q7792-289 7843-260.50Q7894-232 7962-232Q8009-232 8047.50-245Q8086-258 8113.50-284Q8141-310 8155-347L8466-296Q8438-200 8369.50-128.50Q8301-57 8196.50-18Q8092 21 7956 21M9152 21Q8977 21 8851-51.50Q8725-124 8657.50-253.50Q8590-383 8590-555Q8590-728 8657.50-857.50Q8725-987 8851-1059.50Q8977-1132 9152-1132Q9259-1132 9348-1104Q9437-1076 9504-1024.50Q9571-973 9612.50-899.50Q9654-826 9667-735L9345-681Q9337-725 9320.50-759Q9304-793 9280.50-817Q9257-841 9225.50-853Q9194-865 9156-865Q9089-865 9042-828.50Q8995-792 8970.50-722.50Q8946-653 8946-557Q8946-461 8970.50-391Q8995-321 9042-283.50Q9089-246 9156-246Q9195-246 9226-258.50Q9257-271 9281.50-295.50Q9306-320 9322.50-355.50Q9339-391 9346-436L9668-384Q9655-290 9613.50-215.50Q9572-141 9505-88Q9438-35 9348.50-7Q9259 21 9152 21M10169-638L10169 0L9820 0L9820-1490L10162-1490L10162-836L10140-836Q10181-969 10268.50-1050.50Q10356-1132 10504-1132Q10621-1132 10708-1080Q10795-1028 10843-933Q10891-838 10891-712L10891 0L10542 0L10542-644Q10542-738 10494-791.50Q10446-845 10360-845Q10304-845 10260.50-820.50Q10217-796 10193-750Q10169-704 10169-638" fill="#0b1120"/>
+        </g>
+      </g>
+    </g>
+    <text x="0" y="222" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#465873">124 px wide — the lockup floor</text>
+    <text x="0" y="238" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#94a3b8">below this, use the symbol alone</text>
+  </g>
+</svg>

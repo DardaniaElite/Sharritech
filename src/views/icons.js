@@ -58,6 +58,14 @@ const ICONS = {
   lock: '<rect x="4.5" y="10.5" width="15" height="10.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.4 2.5 3.6 5.4 3.6 8.5S14.4 18 12 20.5C9.6 18 8.4 15.1 8.4 12S9.6 6 12 3.5z"/>',
   sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  heart: '<path d="M12 20s-7.5-4.6-7.5-9.4A4.1 4.1 0 0 1 12 7.6a4.1 4.1 0 0 1 7.5 3C19.5 15.4 12 20 12 20z"/>',
+  twitter: '<path d="M21 5.3a8 8 0 0 1-2.3.6 4 4 0 0 0 1.8-2.2 8 8 0 0 1-2.5 1 3.9 3.9 0 0 0-6.8 2.7c0 .3 0 .6.1.9A11.2 11.2 0 0 1 3.2 4.1a3.9 3.9 0 0 0 1.2 5.2 3.9 3.9 0 0 1-1.8-.5v.1a3.9 3.9 0 0 0 3.2 3.9 4 4 0 0 1-1.8.1 3.9 3.9 0 0 0 3.6 2.7A7.9 7.9 0 0 1 2 17.3a11.1 11.1 0 0 0 6 1.8c7.3 0 11.3-6 11.3-11.3v-.5A8 8 0 0 0 21 5.3z"/>',
+  compare: '<path d="M5 7h9M17 7h2M5 17h4M12 17h7"/><path d="M9 4.5v5M14 14.5v5"/>',
+  store: '<path d="M4 9.5V20h16V9.5"/><path d="M3 9.5 4.6 4h14.8L21 9.5a2.2 2.2 0 0 1-4.4 0 2.2 2.2 0 0 1-4.6 0 2.2 2.2 0 0 1-4.4 0A2.2 2.2 0 0 1 3 9.5z"/><path d="M9.5 20v-5.5h5V20"/>',
+  chatBubble: '<path d="M20 11.5c0 4-3.6 7.2-8 7.2a9 9 0 0 1-2.6-.4L5 20l1.2-3.2A6.9 6.9 0 0 1 4 11.5C4 7.5 7.6 4.3 12 4.3s8 3.2 8 7.2z"/><path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01"/>',
+  gift: '<rect x="3.5" y="9.5" width="17" height="11" rx="1.6"/><path d="M2.5 9.5h19M12 9.5V20.5"/><path d="M12 9.5S10.8 4 8 4a2.4 2.4 0 0 0 0 5.5zM12 9.5S13.2 4 16 4a2.4 2.4 0 0 1 0 5.5z"/>',
+  share: '<circle cx="18" cy="5.5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="18.5" r="2.6"/><path d="M8.3 10.7 15.7 6.8M8.3 13.3l7.4 3.9"/>',
+  link: '<path d="M10.2 13.8a3.6 3.6 0 0 0 5.1 0l2.6-2.6a3.6 3.6 0 0 0-5.1-5.1l-1.3 1.3"/><path d="M13.8 10.2a3.6 3.6 0 0 0-5.1 0l-2.6 2.6a3.6 3.6 0 0 0 5.1 5.1l1.3-1.3"/>',
 };
 
 const ALIASES = {
@@ -110,4 +118,16 @@ function icon(name, opts = {}) {
   );
 }
 
-module.exports = { icon, ICONS, ALIASES };
+/**
+ * The raw path data for one icon.
+ *
+ * Filled stars need the same shape drawn with fill instead of stroke, so the
+ * rating row builds its own svg and only borrows the geometry from here rather
+ * than growing a second hardcoded copy of the star.
+ */
+function iconPath(name) {
+  const key = ALIASES[name] || ALIASES[`fa-${name}`] || name;
+  return ICONS[key] || '';
+}
+
+module.exports = { icon, iconPath, ICONS, ALIASES };

@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="sq">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SharriTech — Brand Identity</title>
+<style>
+  :root {
+    --ink-950: #070d18; --ink-900: #0b1120; --ink-700: #1e2a42; --ink-500: #465873;
+    --ink-300: #8a99ad; --ink-100: #dde4ec; --ink-50: #f2f5f9;
+    --accent: #0a7ea4; --accent-600: #0d6ecb; --cyan: #38b6df;
+    --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--ink-50); color: var(--ink-900);
+    font-family: var(--font); -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 32px 100px; }
+  .eyebrow {
+    font-size: 11px; letter-spacing: .42em; text-transform: uppercase;
+    color: var(--ink-300); font-weight: 600;
+  }
+  h1 { font-size: clamp(34px, 5vw, 54px); letter-spacing: -.035em; margin: 16px 0 0; font-weight: 800; line-height: 1.05; }
+  h2 { font-size: 15px; letter-spacing: .17em; text-transform: uppercase; color: var(--accent); margin: 0 0 8px; font-weight: 700; }
+  h3 { font-size: 27px; letter-spacing: -.02em; margin: 0 0 10px; font-weight: 700; }
+  p { line-height: 1.65; color: var(--ink-500); margin: 0 0 14px; max-width: 62ch; }
+
+  /* Cover */
+  .cover { background: var(--ink-950); color: #fff; padding: 90px 0 100px; position: relative; overflow: hidden; }
+  .cover::after {
+    content: ''; position: absolute; right: -180px; top: -180px; width: 520px; height: 520px;
+    border: 1px solid rgba(56,182,223,.14); border-radius: 50%;
+    box-shadow: 0 0 0 50px rgba(56,182,223,.03), 0 0 0 100px rgba(56,182,223,.02);
+  }
+  .cover .wrap { position: relative; z-index: 1; }
+  .cover p { color: #9fb0c7; }
+  .cover .eyebrow { color: #4f6076; }
+
+  section { padding: 72px 0 0; }
+  .rule { height: 1px; background: var(--ink-100); margin: 72px 0 0; }
+
+  .figure { background: #fff; border: 1px solid var(--ink-100); border-radius: 16px; overflow: hidden; margin: 22px 0 0; }
+  .figure img { display: block; width: 100%; height: auto; }
+  .figure figcaption { padding: 13px 20px; font-size: 12.5px; color: var(--ink-300); border-top: 1px solid var(--ink-100); }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 22px; }
+  .card { background: #fff; border: 1px solid var(--ink-100); border-radius: 16px; padding: 26px; }
+  .card h4 { margin: 0 0 6px; font-size: 15px; }
+  .card .meta { font-family: var(--mono); font-size: 11px; color: var(--ink-300); }
+
+  .swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 12px; margin-top: 20px; }
+  .sw { border-radius: 10px; overflow: hidden; background: #fff; border: 1px solid var(--ink-100); }
+  .sw i { display: block; height: 62px; }
+  .sw span { display: block; padding: 8px 10px; font-size: 10.5px; font-family: var(--mono); color: var(--ink-500); }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 18px; font-size: 13px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--ink-100); }
+  th { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-300); }
+  td.mono { font-family: var(--mono); font-size: 12px; }
+  .ok { color: var(--accent); font-weight: 600; }
+
+  .filetree { background: var(--ink-900); color: #b8c6d8; border-radius: 16px; padding: 24px 26px; font-family: var(--mono); font-size: 12.5px; line-height: 1.85; overflow-x: auto; margin-top: 20px; }
+  .filetree b { color: #fff; font-weight: 600; }
+  .filetree i { color: var(--cyan); font-style: normal; }
+
+  ul.checks { list-style: none; padding: 0; margin: 16px 0 0; }
+  ul.checks li { padding: 7px 0 7px 26px; position: relative; font-size: 14px; color: var(--ink-500); }
+  ul.checks li::before { content: '✓'; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
+  ul.checks.muted li::before { content: '·'; color: var(--ink-300); font-size: 18px; top: 2px; }
+
+  /* Type specimen */
+  .specimen { background: #fff; border: 1px solid var(--ink-100); border-radius: 16px; padding: 34px 32px; margin-top: 22px; }
+  .specimen .row { display: flex; align-items: baseline; gap: 18px; padding: 15px 0; border-bottom: 1px solid var(--ink-50); }
+  .specimen .row:last-child { border-bottom: 0; }
+  .specimen .tag { font-family: var(--mono); font-size: 10.5px; color: var(--ink-300); width: 132px; flex: 0 0 132px; text-transform: uppercase; letter-spacing: .08em; }
+  .specimen .sample { color: var(--ink-900); }
+  .glyphs { display: grid; grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); gap: 10px; margin-top: 18px; }
+  .glyphs div { text-align: center; padding: 14px 4px 10px; border: 1px solid var(--ink-100); border-radius: 10px; background: #fff; }
+  .glyphs b { display: block; font-size: 30px; font-weight: 700; line-height: 1; }
+  .glyphs span { display: block; font-family: var(--mono); font-size: 10px; color: var(--ink-300); margin-top: 8px; }
+
+  /* Moving preview */
+  .clip { background: var(--ink-950); border-radius: 16px; padding: 34px; margin-top: 22px; display: grid; place-items: center; }
+  .clip video, .clip img { display: block; width: min(100%, 560px); height: auto; border-radius: 6px; }
+  .clip .cap { font-family: var(--mono); font-size: 11px; color: #5d6b82; margin-top: 16px; }
+
+  /* Directions */
+  .dirs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 22px; }
+  .dir { background: #fff; border: 1px solid var(--ink-100); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; }
+  .dir.chosen { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(10,126,164,.1); }
+  .dir .plate { background: var(--ink-50); border-radius: 10px; height: 116px; display: grid; place-items: center; margin-bottom: 16px; }
+  .dir .plate svg { max-width: 76%; }
+  .dir .name { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-300); font-weight: 600; }
+  .dir h4 { margin: 4px 0 8px; font-size: 17px; }
+  .dir p { font-size: 12.5px; line-height: 1.55; margin: 0 0 10px; color: var(--ink-500); }
+  .dir dl { margin: auto 0 0; font-size: 11.5px; }
+  .dir dl div { display: flex; gap: 8px; padding: 5px 0; border-top: 1px solid var(--ink-50); }
+  .dir dt { color: var(--ink-300); flex: 0 0 62px; margin: 0; }
+  .dir dd { margin: 0; color: var(--ink-700); }
+  .dir .verdict { margin-top: 12px; font-size: 11.5px; font-weight: 600; color: var(--accent); }
+  .dir .verdict.no { color: var(--ink-300); font-weight: 500; }
+
+  @media (max-width: 760px) {
+    .dirs { grid-template-columns: 1fr; }
+    .grid2 { grid-template-columns: 1fr; }
+    .wrap { padding: 0 20px 70px; }
+    section { padding: 54px 0 0; }
+  }
+</style>
+</head>
+<body>
+
+<header class="cover">
+  <div class="wrap">
+    <div class="eyebrow">SharriTech · Brand Identity · 2026</div>
+    <h1 style="max-width:15ch">One line,<br>two letters.</h1>
+    <p style="margin-top:22px;max-width:52ch">
+      A ridge that climbs into the letter T. The symbol is the shop's home in the Sharri
+      mountains and the technology in its name, drawn without lifting the pen.
+    </p>
+    <img src="../logo/sharritech-logo-dark.svg" alt="SharriTech" style="width:min(430px,80%);margin-top:40px">
+  </div>
+</header>
+
+<div class="wrap">
+
+<section>
+  <h2>00 — The decision</h2>
+  <h3>Three directions, drawn before anything was chosen</h3>
+  <p>
+    A brand is a set of decisions that have to hold up in a shop, on a box, at 16 pixels
+    and in one colour. So three were drawn first — not one logo in three colours, three
+    different answers to <em>what should this shop look like</em> — then compared at full
+    size and reduced to a favicon before any of them was refined.
+  </p>
+  <div class="dirs">
+
+    <div class="dir chosen">
+      <div class="plate"><img src="directions/a-light.svg" alt="Direction A" style="width:82%"></div>
+      <div class="name">Direction A</div>
+      <h4>Precision Technology</h4>
+      <p>A ridge line that climbs into the stem of a T, with the crossbar floating under the crest. Instrument-like: two moves, no decoration.</p>
+      <dl>
+        <div><dt>Symbol</dt><dd>Ridge + crossbar</dd></div>
+        <div><dt>Palette</dt><dd>Ink, white, one cyan</dd></div>
+        <div><dt>Motion</dt><dd>Line drawn, bar lands</dd></div>
+        <div><dt>16 px</dt><dd>Holds</dd></div>
+      </dl>
+      <div class="verdict">Chosen — developed below</div>
+    </div>
+
+    <div class="dir">
+      <div class="plate"><img src="directions/b-light.svg" alt="Direction B" style="width:88%"></div>
+      <div class="name">Direction B</div>
+      <h4>Premium European Retail</h4>
+      <p>No symbol at all. The wordmark is the identity, underlined by a hairline rule and a letter-spaced sub-line naming both villages.</p>
+      <dl>
+        <div><dt>Symbol</dt><dd>None — type only</dd></div>
+        <div><dt>Palette</dt><dd>Ink, white, hairline</dd></div>
+        <div><dt>Motion</dt><dd>Type rise, rule wipe</dd></div>
+        <div><dt>16 px</dt><dd>No avatar</dd></div>
+      </dl>
+      <div class="verdict no">Rejected — nothing to shrink</div>
+    </div>
+
+    <div class="dir">
+      <div class="plate"><img src="directions/c-light.svg" alt="Direction C" style="width:36%"></div>
+      <div class="name">Direction C</div>
+      <h4>Signature Symbol</h4>
+      <p>An S and a T built from one continuous stroke, the T's bar doubling as the S's top arm. Distinctive, badge-like, and unmistakably a monogram.</p>
+      <dl>
+        <div><dt>Symbol</dt><dd>S + T ligature</dd></div>
+        <div><dt>Palette</dt><dd>Needs its dark plate</dd></div>
+        <div><dt>Motion</dt><dd>Stroke draws through</dd></div>
+        <div><dt>16 px</dt><dd>Only on the plate</dd></div>
+      </dl>
+      <div class="verdict no">Rejected — depends on its plate</div>
+    </div>
+
+  </div>
+
+  <div class="figure">
+    <img src="directions.png" alt="The three directions compared, full size and reduced">
+    <figcaption>
+      The comparison sheet: each direction at working size, on midnight, and reduced to
+      a favicon. B falls back to a letterform when it has no room; C loses its silhouette
+      without the plate. A survives both.
+    </figcaption>
+  </div>
+</section>
+
+<div class="rule"></div>
+
+<section>
+  <h2>01 — The symbol</h2>
+  <h3>Six points, no lifting the pen</h3>
+  <p>
+    The mark starts on the baseline, rises to a minor peak, drops into the saddle — the
+    valley between the two Sharri ridges — then climbs the major ridge and turns straight
+    down to become the stem of a T. The crossbar sits under the crest, where a T's bar
+    belongs.
+  </p>
+  <p>
+    Nothing is decorative. Every point is load-bearing: move the saddle and it stops being
+    a mountain; move the crest and it stops being a T. That is what makes it survive being
+    reduced to one colour and sixteen pixels. It also carries continuity: the old SHARRI
+    CENTER mark was a stylised S over a roof-and-mountain outline, so the ridge is the
+    same idea drawn properly rather than a new one bolted on.
+  </p>
+  <div class="grid2">
+    <div class="card" style="display:grid;place-items:center;padding:40px">
+      <img src="../logo/sharritech-symbol.svg" alt="SharriTech symbol" style="width:150px">
+      <div class="meta" style="margin-top:18px">Positive · ink #0B1120, bar #0A7EA4</div>
+    </div>
+    <div class="card" style="display:grid;place-items:center;padding:40px;background:var(--ink-950);border-color:var(--ink-700)">
+      <img src="../logo/sharritech-symbol-dark.svg" alt="SharriTech symbol on midnight" style="width:150px">
+      <div class="meta" style="margin-top:18px;color:#5d6b82">On midnight · white, bar #38B6DF</div>
+    </div>
+  </div>
+
+  <h3 style="margin-top:44px;font-size:20px">The lockup, measured</h3>
+  <p>
+    The symbol and the wordmark are related by height, not by eyeballing: the gap is
+    0.52 × the symbol's height and the wordmark's cap height is 0.86 × it. Change the
+    symbol size and the whole lockup follows.
+  </p>
+  <table>
+    <tr><th>Rule</th><th>Value</th><th>Where it comes from</th></tr>
+    <tr><td>Symbol height</td><td class="mono">25.4 units (viewBox 35.8 × 25.4)</td><td>the geometry of record</td></tr>
+    <tr><td>Wordmark cap height</td><td class="mono">0.86 × symbol height</td><td>so the mark never dominates the name</td></tr>
+    <tr><td>Gap</td><td class="mono">0.52 × symbol height</td><td>equal to the crossbar's clearance inside the mark</td></tr>
+    <tr><td>Clear space</td><td class="mono">0.5 × symbol height, all round</td><td>including the tagline</td></tr>
+    <tr><td>Minimum sizes</td><td class="mono">symbol 16 px high · lockup 124 px wide</td><td>the lockup is 7.72 × the symbol's height, so 16 px of symbol is 124 px of lockup</td></tr>
+    <tr><td>Header on the site</td><td class="mono">34 × 25.4 px, gap 17.7 px</td><td><code>public/css/site.css</code></td></tr>
+    <tr><td>Header ≤ 720 px</td><td class="mono">30 × 22.4 px</td><td>drops before the wordmark gets cramped</td></tr>
+  </table>
+</section>
+
+<div class="rule"></div>
+
+<section>
+  <h2>02 — Colour</h2>
+  <h3>Two neutrals and one accent, and the accent is not allowed to spread</h3>
+  <p>
+    The palette is a dark ink, a light paper and a single technology accent at hue 207.
+    The accent appears in exactly one place in the logo — the crossbar — which is why the
+    mark is legible before it is colourful. Everything else is the site's existing blue
+    ladder, re-based on the same hue so the buttons and the logo no longer argue.
+  </p>
+  <div class="swatches">
+    <div class="sw"><i style="background:#070d18"></i><span>#070D18</span></div>
+    <div class="sw"><i style="background:#0b1120"></i><span>#0B1120</span></div>
+    <div class="sw"><i style="background:#1e2a42"></i><span>#1E2A42</span></div>
+    <div class="sw"><i style="background:#465873"></i><span>#465873</span></div>
+    <div class="sw"><i style="background:#dde4ec"></i><span>#DDE4EC</span></div>
+    <div class="sw"><i style="background:#f2f5f9"></i><span>#F2F5F9</span></div>
+    <div class="sw"><i style="background:#0a7ea4"></i><span>#0A7EA4</span></div>
+    <div class="sw"><i style="background:#38b6df"></i><span>#38B6DF</span></div>
+  </div>
+  <table>
+    <tr><th>Pairing</th><th>Foreground</th><th>Background</th><th>Ratio</th><th>WCAG</th></tr>
+    <tr><td>Primary text</td><td class="mono">#0B1120</td><td class="mono">#FFFFFF</td><td class="mono">18.83:1</td><td class="ok">AAA</td></tr>
+    <tr><td>Secondary text</td><td class="mono">#465873</td><td class="mono">#FFFFFF</td><td class="mono">7.23:1</td><td class="ok">AAA</td></tr>
+    <tr><td>Button label</td><td class="mono">#FFFFFF</td><td class="mono">#0D6ECB</td><td class="mono">5.11:1</td><td class="ok">AA</td></tr>
+    <tr><td>Link on paper</td><td class="mono">#0D6ECB</td><td class="mono">#F2F5F9</td><td class="mono">4.67:1</td><td class="ok">AA</td></tr>
+    <tr><td>Accent text</td><td class="mono">#0A7EA4</td><td class="mono">#FFFFFF</td><td class="mono">4.63:1</td><td class="ok">AA</td></tr>
+    <tr><td>Bar on midnight</td><td class="mono">#38B6DF</td><td class="mono">#070D18</td><td class="mono">8.27:1</td><td class="ok">AAA</td></tr>
+  </table>
+  <div class="figure">
+    <img src="brand-system.png" alt="Brand system: colour, type and logo rules">
+    <figcaption>Every contrast figure above was computed against WCAG 2.1, not estimated. The accent is never used for body text.</figcaption>
+  </div>
+</section>
+
+<div class="rule"></div>
+
+<section>
+  <h2>03 — Typography</h2>
+  <h3>One grotesk, three languages</h3>
+  <p>
+    Inter, set as a variable face. It covers Albanian <b>ë</b> and <b>ç</b>, German
+    <b>ä ö ü ß</b> and the euro sign without a fallback jump, and it has the flat-sided
+    terminals and true geometric <b>a</b> that suit a technical shop. The wordmark is set
+    in Inter 800 with the tightest tracking in the system; no custom lettering was drawn,
+    because the name has to look like a company, not a logo that swallowed a company.
+  </p>
+  <div class="specimen">
+    <div class="row"><div class="tag">Display 44/700</div><div class="sample" style="font-size:44px;font-weight:700;letter-spacing:-.025em;line-height:1.1">Elektronikë &amp; pajisje</div></div>
+    <div class="row"><div class="tag">H1 30/700</div><div class="sample" style="font-size:30px;font-weight:700;letter-spacing:-.02em">Frigoriferë me dysheme</div></div>
+    <div class="row"><div class="tag">H2 21/650</div><div class="sample" style="font-size:21px;font-weight:650;letter-spacing:-.015em">Aspiratorë dhe soba</div></div>
+    <div class="row"><div class="tag">Body 15/400</div><div class="sample" style="font-size:15px">Çmimet përfshijnë TVSH. Dorëzimi bëhet në Komoran dhe Llapushnik.</div></div>
+    <div class="row"><div class="tag">Nav 14/600</div><div class="sample" style="font-size:14px;font-weight:600">Produkte · Kategoritë · Oferta · Kontakt</div></div>
+    <div class="row"><div class="tag">Label 12/600</div><div class="sample" style="font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase">Çmimi më i mirë</div></div>
+    <div class="row"><div class="tag">Caption 11/500</div><div class="sample" style="font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:#8a99ad">Të reja · Gusht 2026</div></div>
+  </div>
+  <div class="glyphs">
+    <div><b>ë</b><span>U+00EB</span></div>
+    <div><b>ç</b><span>U+00E7</span></div>
+    <div><b>ß</b><span>U+00DF</span></div>
+    <div><b>ä</b><span>U+00E4</span></div>
+    <div><b>ö</b><span>U+00F6</span></div>
+    <div><b>ü</b><span>U+00FC</span></div>
+    <div><b>€</b><span>U+20AC</span></div>
+  </div>
+  <p style="margin-top:16px;font-size:13px">
+    Albanian needs no fallback: the Latin Extended subset ships these glyphs, which is
+    why the header, the product names and the emails all render identically.
+  </p>
+</section>
+
+<div class="rule"></div>
+
+<section>
+  <h2>04 — Motion</h2>
+  <h3>Drawn, not decorated</h3>
+  <p>
+    The reveal animates the logo's own construction. The crossbar slides in from the left
+    first — the accent arrives before the structure. Then the ridge draws itself along its
+    own 60.53-unit length, left to right, the way a line is drawn by hand. The wordmark
+    rises the last six units and settles. Two point four seconds, then the logo is simply
+    there.
+  </p>
+  <p>
+    There is no spin, no particle field, no bounce, and nothing runs continuously on the
+    storefront. With <code>prefers-reduced-motion</code> the animation never runs and the
+    visitor gets the finished mark.
+  </p>
+
+  <div class="clip">
+    <!-- The SVG is the primary preview: it is the actual shipped animation, it
+         scales, and it honours reduced motion. The WebM plays underneath it only
+         if you want the video format; if VP8 is unavailable the poster frame
+         still shows the finished mark. -->
+    <video src="../motion/sharritech-reveal.webm" poster="../motion/reveal-frames.png"
+           width="900" height="500" autoplay muted loop playsinline
+           style="background:#fff;margin-bottom:22px"></video>
+    <img src="../motion/sharritech-reveal.svg" alt="The SharriTech reveal, live SVG" style="width:min(100%,560px);background:#fff;padding:26px;border-radius:6px">
+    <div class="cap">sharritech-reveal.webm (top) and sharritech-reveal.svg (bottom) — the same 2.4 s reveal, rendered from the same timing table</div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h4>Reveal — primary</h4>
+      <div class="meta">sharritech-reveal.svg · 2.4 s · plays once</div>
+      <p style="margin-top:10px;font-size:13px">For a first visit or a campaign landing page. This is live SVG, not a picture of the animation.</p>
+      <img src="../motion/sharritech-reveal.svg" alt="The SharriTech reveal animation, in SVG" style="width:100%;margin-top:8px">
+    </div>
+    <div class="card" style="background:var(--ink-950);border-color:var(--ink-700)">
+      <h4 style="color:#fff">Compact — loading</h4>
+      <div class="meta" style="color:#5d6b82">sharritech-compact-dark.svg · 1.15 s</div>
+      <p style="margin-top:10px;font-size:13px;color:#9fb0c7">The symbol alone, for splash and loading states. No wordmark, because a wordmark that must be read is not a loading indicator.</p>
+      <img src="../motion/sharritech-compact-dark.svg" alt="The compact loading animation" style="width:52%;margin-top:12px">
+    </div>
+  </div>
+
+  <table>
+    <tr><th>Element</th><th>Starts</th><th>Duration</th><th>Easing</th></tr>
+    <tr><td>Crossbar slide</td><td class="mono">0.15 s</td><td class="mono">0.55 s</td><td class="mono">cubic-bezier(.22,1,.36,1)</td></tr>
+    <tr><td>Ridge draw</td><td class="mono">0.38 s</td><td class="mono">1.05 s</td><td class="mono">cubic-bezier(.36,.62,.28,1)</td></tr>
+    <tr><td>Wordmark rise</td><td class="mono">1.15 s</td><td class="mono">0.62 s</td><td class="mono">translateY 6 units</td></tr>
+    <tr><td>Settle</td><td class="mono">1.78 s</td><td class="mono">0.55 s</td><td class="mono">peak scale 1.012</td></tr>
+    <tr><td>Logo hover</td><td class="mono">on hover</td><td class="mono">0.62 s</td><td class="mono">ridge redraw + 1 px lift</td></tr>
+    <tr><td>Restrained loop</td><td class="mono">0 s</td><td class="mono">6.0 s</td><td class="mono">draw → hold 82 % → fade 90 %</td></tr>
+  </table>
+
+  <div class="figure">
+    <img src="../motion/reveal-frames.png" alt="Twelve key frames of the reveal">
+    <figcaption>Twelve key frames, rendered from the timing table above by <code>brand/scripts/build-previews.js</code>.</figcaption>
+  </div>
+</section>
+
+<div class="rule"></div>
+
+<section>
+  <h2>05 — In the world</h2>
+  <h3>Where the brand actually lives</h3>
+  <p>
+    These mockups are drawn with the real logo, the real type and the real palette. The
+    header panel uses the same measurements as the stylesheet, so a mockup cannot flatter
+    a logo that would fail on the site.
+  </p>
+  <div class="figure"><img src="../mockups/header.png" alt="Website header"><figcaption>Header — 26 px mark, 22.4 px cap height, 13.5 px gap. Search, account and cart keep their positions.</figcaption></div>
+  <div class="figure"><img src="../mockups/mobile.png" alt="Mobile storefront and splash"><figcaption>Mobile — the lockup drops to a 17 px mark so the wordmark never becomes unreadable, and below that it is the symbol alone.</figcaption></div>
+  <div class="figure"><img src="../mockups/footer.png" alt="Website footer"><figcaption>Footer — the mark inverts to white, the crossbar to cyan.</figcaption></div>
+  <div class="figure"><img src="../mockups/packaging.png" alt="Delivery box and shopping bag"><figcaption>Packaging — 0.5h clearance on the front face; handling marks live on the side, never over the wordmark.</figcaption></div>
+  <div class="figure"><img src="../mockups/social.png" alt="Social avatar, post and banner"><figcaption>Social — the avatar works alone; on a banner the mark inverts to single white.</figcaption></div>
+</section>
+
+<div class="rule"></div>
+
+<section>
+  <h2>06 — What ships</h2>
+  <h3>One set of numbers, every format</h3>
+  <p>
+    Everything is generated from one geometry by <code>brand/scripts/</code>, so the header,
+    the favicon and the exported files cannot drift apart. The symbol path in
+    <code>src/views/layout.js</code> is asserted against the exported SVG by a test.
+  </p>
+  <div class="filetree">
+<b>brand/</b>
+├── <b>logo/</b>          <i>9 SVG + 9 PNG + 7 favicon sizes + .ico</i>
+│   ├── sharritech-logo.svg           <i>primary, horizontal</i>
+│   ├── sharritech-logo-dark.svg      <i>on midnight</i>
+│   ├── sharritech-logo-black.svg     <i>single colour</i>
+│   ├── sharritech-logo-white.svg     <i>on photography</i>
+│   ├── sharritech-logo-stacked.svg   <i>square contexts</i>
+│   ├── sharritech-symbol*.svg        <i>4 colourways</i>
+│   └── favicon.svg / .ico            <i>the browser icon, in use</i>
+├── <b>motion/</b>        <i>6 SVG · WebM · GIF · 58 frames</i>
+├── <b>social/</b>        <i>avatar (SVG + 1024 PNG)</i>
+├── <b>mockups/</b>       <i>5 applications, SVG + PNG</i>
+├── <b>presentation/</b>  <i>this page + the comparison sheets</i>
+└── <b>scripts/</b>       <i>the generators</i>
+  </div>
+  <ul class="checks">
+    <li>Brand name spelled “SharriTech” in every asset and every language.</li>
+    <li>Symbol legible at 16 px — checked by rendering it at 16 px and looking.</li>
+    <li>Works in one colour, on white and on midnight.</li>
+    <li>Every SVG is editable path data with a transparent background; no embedded raster.</li>
+    <li>The reveal and compact animations are real SVG + CSS, not video.</li>
+    <li>Preview video is a genuine VP8 WebM, verified by its EBML header.</li>
+    <li>Reduced motion turns the animation off rather than slowing it down.</li>
+    <li>Website header keeps its layout, its navigation, its search and its cart at 360 px.</li>
+  </ul>
+  <h3 style="margin-top:36px;font-size:18px">Honest limitations</h3>
+  <ul class="checks muted">
+    <li>No Lottie JSON: there is no headless Lottie exporter in this environment. The shipped animation is SVG + CSS, which is the format the brief prefers for the web.</li>
+    <li>No MP4: the sandbox has no ffmpeg delegate, so the video is WebM (VP8) plus an animated GIF. Both play everywhere the site is served.</li>
+    <li>No WebP icon set beyond the PNGs — the icons that browsers request are PNG and ICO.</li>
+    <li>The animation “screen recording” is the WebM of the reveal plus the frame sheet, not a capture of a browser window.</li>
+  </ul>
+</section>
+
+</div>
+</body>
+</html>
