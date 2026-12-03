@@ -111,6 +111,36 @@ const config = {
     allowed: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'],
   },
 
+  /* Outgoing email.
+     Empty SMTP_HOST means "log it instead": every message is still rendered and
+     recorded, so nothing is lost and the shop can see what it would have sent
+     before committing to real credentials. */
+  mail: {
+    host: process.env.SMTP_HOST || '',
+    port: int(process.env.SMTP_PORT, 587),
+    /* true for 465 (implicit TLS), false for 587 (STARTTLS). Defaulting to
+       secure-for-465 rather than a flat false, because a half-configured
+       mailbox that sends plaintext is worse than one that fails. */
+    secure: bool(process.env.SMTP_SECURE, int(process.env.SMTP_PORT, 587) === 465),
+    user: process.env.SMTP_USER || '',
+    pass: process.env.SMTP_PASS || '',
+    from: process.env.MAIL_FROM || '',
+    /* Where a copy of every order goes, so the shop sees a sale even if the
+       customer mistyped their address. Falls back to the shop's public email. */
+    ordersTo: process.env.MAIL_ORDERS_TO || '',
+  },
+
+  /* "Continue with Google". Both values come from a Google Cloud OAuth client.
+     Empty means the button is not rendered at all: an OAuth flow that cannot
+     complete is worse than no button. */
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID || '',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+    get enabled() {
+      return Boolean(this.clientId && this.clientSecret);
+    },
+  },
+
   defaults: {
     locale: process.env.DEFAULT_LOCALE || 'sq',
     locales: ['sq', 'en', 'de'],

@@ -126,18 +126,37 @@ async function createOrder(payload, meta = {}) {
     return { ok: false, error: 'Për dorëzim, shkruani adresën e plotë.' };
   }
 
+  /* Required, because it is where the confirmation, the shipping notice and the
+     receipt go. Validated with the same rule the account uses, so an order can
+     never carry an address no account could be created with. */
+  const email = security.cleanText(payload.email, 160).toLowerCase();
+  const customers = require('./customers');
+  if (!customers.emailLooksValid(email)) {
+    return { ok: false, error: 'Shkruani një email të vlefshëm — këtu ju dërgojmë konfirmimin.' };
+  }
+
   const city = security.cleanText(payload.city, 80);
   const note = security.cleanMultiline(payload.note, 1000);
   const locale = security.cleanText(payload.locale, 5);
+
+  /* An order belongs to an account.
+     The route already refuses an anonymous order, and so does this: a rule
+     enforced only at the edge is a rule one new caller away from being broken,
+     and this one carries money and a legally-kept receipt. */
+  const customerId = payload.customerId ? String(payload.customerId) : '';
+  if (!customerId) {
+    return { ok: false, error: 'Duhet të hyni në llogari për të bërë porosi.' };
+  }
 
   const saved = await db.mutate((s) => {
     const entry = {
       id: db.id('ord'),
       number: nextOrderNumber(s),
       status: 'new',
+      customerId,
       name,
       phone,
-      email: security.cleanText(payload.email, 120),
+      email,
       fulfilment: shipping,
       address: shipping === SHIPPING.delivery ? address : '',
       city: shipping === SHIPPING.delivery ? city : '',
@@ -229,7 +248,49 @@ async function setOrderStatus(id, status, meta = {}) {
   });
 
   if (!result) return { ok: false, error: 'Porosia nuk u gjet.' };
+
+  /* The write is done. Everything below is a courtesy on top of it. */
+  notifyStatus(result, status);
+
   return { ok: true, order: result };
+}
+
+/**
+ * Email the customer about a status change.
+ *
+ * Deliberately after the write, and never awaited by it: the status is the real
+ * record, and an order that moved to "confirmed" must not roll back because a
+ * mail server was unreachable. Failures land in the outbox and the log.
+ *
+ * Only three statuses are worth an email. "ready" and "cancelled" exist in the
+ * panel, but a customer told "we are preparing it" and then "it is being
+ * delivered" does not need a third message in between, and a cancellation is a
+ * phone call, not a template.
+ */
+function notifyStatus(order, status) {
+  const kind = { new: 'placed', confirmed: 'confirmed', delivered: 'delivered' }[status];
+  if (!kind) return;
+
+  /* Sending is a nice-to-have; a shop with no address configured should still
+     record the order and change its status. */
+  let mail;
+  let templates;
+  try {
+    mail = require('../mail');
+    templates = require('../mail/templates');
+  } catch (error) {
+    return;
+  }
+
+  if (!order.email) return;
+
+  const shop = db.read().settings || {};
+  const message = templates.build(kind, order, {
+    phone: shop.phone,
+    email: shop.email,
+    deliveryNote: shop.deliveryNote,
+  });
+  mail.sendLater(message);
 }
 
 async function deleteOrder(id) {
@@ -265,6 +326,7 @@ module.exports = {
   listOrders,
   getOrder,
   setOrderStatus,
+  notifyStatus,
   deleteOrder,
   orderStats,
   products,

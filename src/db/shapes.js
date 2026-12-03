@@ -89,6 +89,9 @@ function emptyStore() {
       branchHelper: false,
     },
     users: [],
+    /* Shoppers. Separate from `users` so nothing that signs up on the storefront
+       can ever become staff. */
+    customers: [],
     sessions: [],
     categories: [],
     products: [],
@@ -96,6 +99,11 @@ function emptyStore() {
     orders: [],
     devices: [],
     challenges: [],
+    /* Password reset tokens, stored hashed. */
+    resets: [],
+    /* Every email the shop sent or would have sent, so "did they get it?" has an
+       answer and a half-configured mailbox loses nothing. */
+    outbox: [],
     audit: [],
   };
 }

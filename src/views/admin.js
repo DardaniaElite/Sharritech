@@ -16,7 +16,9 @@ const NAV = [
   { href: '/admin/produktet', icon: 'box', label: 'Produktet', key: 'products' },
   { href: '/admin/kategorite', icon: 'grid', label: 'Kategoritë', key: 'categories' },
   { href: '/admin/porosite', icon: 'cart', label: 'Porositë', key: 'orders' },
+  { href: '/dorezimi', icon: 'truck', label: 'Dorëzimi', key: 'courier' },
   { href: '/admin/mesazhet', icon: 'inbox', label: 'Mesazhet', key: 'messages' },
+  { href: '/admin/email', icon: 'mail', label: 'Email-et', key: 'outbox' },
   { href: '/admin/cilesimet', icon: 'cog', label: 'Cilësimet', key: 'settings' },
   { href: '/admin/siguria', icon: 'shield', label: 'Siguria', key: 'security' },
   { href: '/admin/llogaria', icon: 'user', label: 'Llogaria', key: 'account' },
@@ -1167,6 +1169,85 @@ function ordersPage({ user, stats, orders, filter = 'open', flash }) {
   });
 }
 
+/**
+ * What the shop has told its customers.
+ *
+ * Every order email lands here whether or not SMTP is configured, so this page
+ * answers two questions the shop actually asks: "did they get it?" and "what
+ * exactly did it say?". The HTML is shown inside a sandboxed iframe rather than
+ * injected into this page — it is our own template, but "our own template" is
+ * how stored XSS usually starts.
+ */
+function outboxPage({ user, stats, messages, flash, configured }) {
+  const STATUS = {
+    sent: { label: 'Dërguar', cls: 'tag-ok' },
+    logged: { label: 'Regjistruar (pa SMTP)', cls: 'tag-brand' },
+    failed: { label: 'Dështoi', cls: 'tag-err' },
+    queued: { label: 'Në radhë', cls: '' },
+  };
+
+  return adminLayout({
+    title: 'Email-et',
+    active: 'outbox',
+    user,
+    stats,
+    flash,
+    body: html`
+      ${configured
+        ? ''
+        : html`<div class="alert alert-info">
+            SMTP nuk është konfiguruar, kështu që email-et regjistrohen këtu por nuk dërgohen.
+            Vendosni SMTP_HOST, SMTP_USER dhe SMTP_PASS në .env për t’i dërguar vërtet.
+          </div>`}
+
+      ${messages.length
+        ? html`<div class="stack-14">
+            ${messages.map(
+              (entry) => html`
+                <div class="card-box">
+                  <div class="card-box-head">
+                    <div>
+                      <h2>
+                        ${entry.kind === 'order-placed'
+                          ? 'Porosi e pranuar'
+                          : entry.kind === 'order-confirmed'
+                          ? 'Porosi e verifikuar'
+                          : entry.kind === 'order-delivered'
+                          ? 'Porosi e dorëzuar (me faturë)'
+                          : entry.kind === 'order-shop'
+                          ? 'Njoftim për dyqanin'
+                          : entry.kind === 'password-reset'
+                          ? 'Rivendosje fjalëkalimi'
+                          : entry.kind || 'Email'}
+                        <span class="tag ${(STATUS[entry.status] || {}).cls || ''}">
+                          ${(STATUS[entry.status] || {}).label || entry.status}
+                        </span>
+                        <span class="tag">${entry.locale === 'de' ? 'DE' : entry.locale === 'en' ? 'EN' : 'SQ'}</span>
+                      </h2>
+                      <div class="sub small muted mt-4">
+                        ${new Date(entry.at).toLocaleString('sq')} · ${entry.to} · ${entry.subject}
+                      </div>
+                    </div>
+                  </div>
+                  ${entry.error
+                    ? html`<div class="card-box-body"><p class="small" style="color:#b91c1c">${entry.error}</p></div>`
+                    : ''}
+                  <div class="card-box-body">
+                    <details>
+                      <summary class="small">Shiko email-in</summary>
+                      <iframe class="outbox-preview" sandbox="" title="Email" srcdoc="${entry.html || ''}"></iframe>
+                    </details>
+                  </div>
+                </div>`
+            )}
+          </div>`
+        : html`<div class="card-box"><div class="card-box-body">
+            <p class="muted">Nuk është dërguar asnjë email ende. Email-et shfaqen këtu sapo të bëhet një porosi.</p>
+          </div></div>`}
+    `,
+  });
+}
+
 function messagesPage({ user, stats, messages, flash, localeFilter = '' }) {
   const counts = { sq: 0, en: 0, de: 0 };
   for (const m of messages) {
@@ -1574,6 +1655,7 @@ module.exports = {
   verifyPage,
   securityPage,
   messagesPage,
+  outboxPage,
   settingsPage,
   accountPage,
   errorPage,

@@ -149,9 +149,37 @@ function createApp() {
 
   const publicRoutes = require('./routes/public');
   const adminRoutes = require('./routes/admin');
+  const courierRoutes = require('./routes/courier');
+  const accountRoutes = require('./routes/account');
 
-  app.use('/admin', requireAuth(), adminRoutes);
+  /* A courier signs into the same door but belongs at /dorezimi. Sending them
+     there rather than showing a 403 means the one account they were given opens
+     the one screen they need. */
+  app.use(
+    '/admin',
+    requireAuth(),
+    (req, res, next) => {
+      if (req.user && req.user.role === 'courier') return res.redirect(303, '/dorezimi');
+      return next();
+    },
+    adminRoutes
+  );
+
+  /* The courier's screen is a staff surface, so it sits behind the staff login
+     and a role check — but it is not the admin panel: a courier can see today's
+     deliveries and press one button. */
+  app.use(
+    '/dorezimi',
+    requireAuth(),
+    (req, res, next) => {
+      if (req.user && (req.user.role === 'courier' || req.user.role === 'admin')) return next();
+      return res.status(403).type('text').send('Nuk keni leje për këtë faqe.');
+    },
+    courierRoutes
+  );
+
   app.use(publicRoutes);
+  app.use(accountRoutes);
 
   /**
    * Legacy URL compatibility.

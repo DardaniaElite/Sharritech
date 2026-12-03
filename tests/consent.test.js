@@ -180,7 +180,19 @@ describe('the nearest-branch helper', () => {
   test('an order does not depend on a location', async () => {
     /* The point of the whole redesign: declining costs the visitor nothing.
        An order placed with no location at all goes through. */
+    /* An account is needed to order, so make one first — the subject here is
+       the missing location, not the missing login. */
     const client = new Client(base);
+    const signUp = await client.get('/llogaria/regjistrohu');
+    const joinToken = (/name="_csrf" value="([^"]+)"/.exec(signUp.text) || [])[1];
+    await client.post('/llogaria/regjistrohu', {
+      _csrf: joinToken,
+      name: 'Pa Vendndodhje',
+      email: 'vendndodhje@example.com',
+      password: 'TestFjalekalim1',
+      password2: 'TestFjalekalim1',
+    });
+
     const form = await client.get('/porosit');
     assert.equal(form.status, 200);
     const csrf = (/name="_csrf" value="([^"]+)"/.exec(form.text) || [])[1];
@@ -190,6 +202,7 @@ describe('the nearest-branch helper', () => {
       lines: JSON.stringify([{ id: product.id, qty: 1 }]),
       name: 'Pa Vendndodhje',
       phone: '+383 45 111 222',
+      email: 'vendndodhje@example.com',
       fulfilment: 'pickup',
       branch: 'Nazmi Gashi',
     });

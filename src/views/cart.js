@@ -100,7 +100,7 @@ function cart({ locale }) {
  * see what they are about to order, and the form posts only ids and quantities.
  * Names and prices travel back from the server.
  */
-function checkout({ locale, branches, error = null }) {
+function checkout({ locale, branches, error = null, shopper = null }) {
   const suffix = langSuffix(locale);
 
   return html`
@@ -123,7 +123,8 @@ function checkout({ locale, branches, error = null }) {
 
               <label class="field">
                 <span>${t(locale, 'checkout.name')} *</span>
-                <input class="input" type="text" name="name" required maxlength="80" autocomplete="name">
+                <input class="input" type="text" name="name" required maxlength="80" autocomplete="name"
+                       value="${shopper ? shopper.name || '' : ''}">
               </label>
 
               <label class="field">
@@ -133,9 +134,18 @@ function checkout({ locale, branches, error = null }) {
                 <span class="field-hint">${t(locale, 'checkout.phoneHint')}</span>
               </label>
 
+              ${/* Required because it is the address the four order emails go to.
+                   A shop that takes an email address but never uses it is not
+                   collecting it, it is collecting an excuse. */ ''}
               <label class="field">
-                <span>${t(locale, 'checkout.email')}</span>
-                <input class="input" type="email" name="email" maxlength="120" autocomplete="email">
+                <span>${t(locale, 'checkout.email')} *</span>
+                <input class="input" type="email" name="email" maxlength="120" autocomplete="email"
+                       required value="${shopper ? shopper.email || '' : ''}">
+                <span class="field-hint">${locale === 'de'
+                  ? 'Hierhin senden wir Bestellbestätigung, Versand und Rechnung.'
+                  : locale === 'en'
+                  ? 'We send the order confirmation, shipping notice and receipt here.'
+                  : 'Këtu dërgojmë konfirmimin, njoftimin e nisjes dhe faturën.'}</span>
               </label>
             </div>
 

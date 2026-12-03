@@ -1625,6 +1625,88 @@
     });
   }
 
+  /* --------------------------------------------- email from the name
+   *
+   * Signing up should not make someone stop and invent a username. As they type
+   * their name we work out what an address from it would look like
+   * ("Arben Krasniqi" → arben.krasniqi@gmail.com) and offer it as one tap.
+   *
+   * It is a suggestion, never an assignment: the field is only filled when the
+   * visitor presses the button, and typing in the field by hand turns the offer
+   * off for good. Albanian letters are folded to their ASCII neighbours because
+   * an address with "ë" in it is legal but fails in more inboxes than it works
+   * in.
+   */
+  var nameField = document.querySelector('[data-email-from-name]');
+  var emailField = document.querySelector('[data-email-input]');
+  if (nameField && emailField) {
+    var useBtn = document.querySelector('[data-email-use]');
+    var hint = document.querySelector('[data-email-hint]');
+    var domain = emailField.getAttribute('data-email-suggest') || 'gmail.com';
+    var typed = false;
+    var dismissed = false;
+
+    function fold(text) {
+      return String(text || '')
+        .toLowerCase()
+        .replace(/ë/g, 'e').replace(/ç/g, 'c')
+        .replace(/[äàáâ]/g, 'a').replace(/[èéê]/g, 'e')
+        .replace(/[ìíî]/g, 'i').replace(/[òóô]/g, 'o')
+        .replace(/[ùúû]/g, 'u').replace(/[ñ]/g, 'n')
+        .replace(/ß/g, 'ss')
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '.')
+        .replace(/^\.+|\.+$/g, '')
+        .replace(/\.{2,}/g, '.');
+    }
+
+    function suggestion() {
+      var parts = fold(nameField.value).split('.').filter(Boolean);
+      if (!parts.length) return '';
+      if (parts.length > 1) return parts[0] + '.' + parts[parts.length - 1] + '@' + domain;
+      return parts[0] + '@' + domain;
+    }
+
+    function refresh() {
+      if (typed || dismissed) return;
+      var value = suggestion();
+      if (useBtn) {
+        useBtn.hidden = !value;
+        useBtn.setAttribute('data-value', value);
+      }
+      if (hint) {
+        hint.hidden = !value;
+        if (value) hint.textContent = hint.getAttribute('data-email-hint-label') + ' ' + value;
+      }
+    }
+
+    nameField.addEventListener('input', refresh);
+
+    if (useBtn) {
+      useBtn.addEventListener('click', function () {
+        var value = useBtn.getAttribute('data-value');
+        if (!value) return;
+        emailField.value = value;
+        dismissed = true;
+        useBtn.hidden = true;
+        if (hint) hint.hidden = true;
+        emailField.focus();
+      });
+    }
+
+    /* Hand-typed input wins, and keeps winning: once the visitor has written
+       their own address we never overwrite it. */
+    emailField.addEventListener('input', function () {
+      if (emailField.value.trim()) {
+        typed = true;
+        if (useBtn) useBtn.hidden = true;
+        if (hint) hint.hidden = true;
+      }
+    });
+
+    refresh();
+  }
+
   /* --------------------------------------------------- clear search box */
   document.querySelectorAll('input[type="search"]').forEach(function (input) {
     input.addEventListener('keydown', function (event) {

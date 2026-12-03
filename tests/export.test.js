@@ -54,11 +54,13 @@ function extractFunction(name) {
 
 /* staticNotice() calls escapeHtml(), so they must share one scope: pulling a
    function out on its own would leave that reference undefined. */
-const { escapeHtml, staticNotice, checkoutNotice } = (() => {
-  const pieces = ['escapeHtml', 'staticNotice', 'checkoutNotice'].map(extractFunction);
+const { escapeHtml, staticNotice, checkoutNotice, accountNotice, localeFiles } = (() => {
+  const pieces = ['escapeHtml', 'staticNotice', 'checkoutNotice', 'accountNotice', 'localeFiles'].map(
+    extractFunction
+  );
   const factory = new Function(
     'SHOP_EMAIL',
-    `${pieces.join('\n')}\nreturn { escapeHtml, staticNotice, checkoutNotice };`
+    `${pieces.join('\n')}\nreturn { escapeHtml, staticNotice, checkoutNotice, accountNotice, localeFiles };`
   );
   return factory('info@sharritech.com');
 })();
@@ -76,6 +78,8 @@ const rewrite = (() => {
     'escapeHtml',
     'staticNotice',
     'checkoutNotice',
+    'accountNotice',
+    'localeFiles',
     `${source}\nreturn rewriteUrls;`
   );
   /* The build also moves photo URLs from /uploads/ to /media/ right after the
@@ -84,12 +88,46 @@ const rewrite = (() => {
   const toMedia = (markup) => markup.split('/uploads/').join('/media/');
   return (markup, locale = 'sq') =>
     toMedia(
-      factory('', 'media', 'info@sharritech.com', escapeHtml, staticNotice, checkoutNotice)(
-        markup,
-        locale
-      )
+      factory(
+        '',
+        'media',
+        'info@sharritech.com',
+        escapeHtml,
+        staticNotice,
+        checkoutNotice,
+        accountNotice,
+        localeFiles
+      )(markup, locale)
     );
 })();
+
+describe('static export: account links', () => {
+  /* Accounts live on the server, so /llogaria has no file behind it here. Every
+     page carries that link in its header, so leaving it alone meant 789 broken
+     links — the build refused the export, which is how this was found. */
+  test('the header account link points at a file that exists', () => {
+    const out = rewrite('<a class="icon-btn account-btn" href="/llogaria">x</a>');
+    assert.match(out, /href="\/porosit\.html"/);
+  });
+
+  test('a translated page links to its own language', () => {
+    const out = rewrite('<a href="/llogaria?lang=de">x</a>', 'de');
+    assert.match(out, /porosit-de\.html/);
+  });
+
+  test('the already-suffixed spelling is caught too', () => {
+    /* By the time this rule runs, the generic rewrite has turned the URL into a
+       language-suffixed file name. Missing that spelling is the bug that made
+       the first two attempts fail silently. */
+    const out = rewrite('<a href="/llogaria-en.html">x</a>', 'en');
+    assert.match(out, /porosit-en\.html/);
+  });
+
+  test('the checkout page says why the form cannot be sent here', () => {
+    const out = rewrite('<form class="checkout-layout" action="/porosit" data-static-checkout>');
+    assert.match(out, /Llogaritë dhe porositë online/);
+  });
+});
 
 describe('static export: enquiry form', () => {
   test('a POST form is rewritten so a static host does not answer 405', () => {

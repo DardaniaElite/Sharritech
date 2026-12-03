@@ -86,7 +86,7 @@ function languageSwitch(locale, path) {
   `;
 }
 
-function header({ settings, locale, path, pathname, categories, user }) {
+function header({ settings, locale, path, pathname, categories, user, shopper = null }) {
   const tr = (key) => t(locale, key);
   /* `path` carries the query string so the language switch can preserve it;
      `pathname` is the bare route and is what active-navigation compares. */
@@ -135,6 +135,11 @@ function header({ settings, locale, path, pathname, categories, user }) {
              ${raw(here === '/' ? 'aria-current="page"' : '')}>${tr('nav.home')}</a>
           <a href="${localeHref('/produkte', locale)}"
              ${raw(here.startsWith('/produkte') ? 'aria-current="page"' : '')}>${tr('nav.products')}</a>
+          ${/* The order history, in the main navigation rather than buried under
+               an account icon: "where is my order" is one of the two reasons
+               anyone comes back to a shop's website. */ ''}
+          <a href="${localeHref('/llogaria', locale)}"
+             ${raw(here.startsWith('/llogaria') ? 'aria-current="page"' : '')}>${tr('nav.account')}</a>
           ${navCats.map((cat) => {
             const name = locale === 'en' && cat.nameEn ? cat.nameEn : locale === 'de' && cat.nameDe ? cat.nameDe : cat.name;
             const href = localeHref(`/kategoria/${cat.slug}`, locale);
@@ -167,6 +172,15 @@ function header({ settings, locale, path, pathname, categories, user }) {
             ${raw(icon('compare', { size: 20 }))}
             <span class="cart-count" data-compare-count hidden>0</span>
           </a>
+          ${shopper
+            ? html`<a class="icon-btn account-btn is-signed-in" href="/llogaria${locale === 'sq' ? '' : `?lang=${locale}`}"
+                    aria-label="${shopper.name || shopper.email}" title="${shopper.name || shopper.email}">
+                <span class="account-initial" aria-hidden="true">${String(shopper.name || shopper.email || '?').trim().slice(0, 1).toUpperCase()}</span>
+              </a>`
+            : html`<a class="icon-btn account-btn" href="/llogaria${locale === 'sq' ? '' : `?lang=${locale}`}"
+                    aria-label="${tr('nav.account')}" title="${tr('nav.account')}">
+                ${raw(icon('user', { size: 19 }))}
+              </a>`}
           <a class="icon-btn cart-btn" href="/shporta${locale === 'sq' ? '' : `?lang=${locale}`}"
              aria-label="${tr('cart.open')}" title="${tr('cart.open')}">
             ${raw(icon('cart', { size: 20 }))}
@@ -308,6 +322,9 @@ function layout(ctx) {
     title, description = '', locale = 'sq', path = '/', pathname = '', settings, categories = [],
     user = null, body, jsonLd = null, noIndex = false, bodyClass = '',
     image = '', ogType = 'website',
+    /* The signed-in shopper, if any. Null for a visitor and always null in the
+       static export, which has no accounts. */
+    shopper = null,
   } = ctx;
 
   const metaDescription = description || settings.tagline || '';
@@ -352,7 +369,7 @@ function layout(ctx) {
   ${jsonLd ? raw(`<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>`) : ''}
 </head>
 <body class="${bodyClass}">
-  ${header({ settings, locale, path, pathname, categories, user })}
+  ${header({ settings, locale, path, pathname, categories, user, shopper })}
   <main id="main">${raw(body)}</main>
   ${footer({ settings, locale, categories })}
   ${settings.cookieNotice !== false ? cookieNotice({ locale }) : ''}

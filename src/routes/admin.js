@@ -763,6 +763,16 @@ router.post('/porosite/:id/fshi', async (req, res) => {
   res.redirect(303, '/admin/porosite');
 });
 
+/* --------------------------------------------------------------- outbox */
+
+router.get('/email', (req, res) => {
+  const mail = require('../mail');
+  renderAdmin(req, res, views.outboxPage, {
+    messages: mail.recent(100),
+    configured: mail.isConfigured(),
+  });
+});
+
 router.get('/mesazhet', (req, res) => {
   const localeFilter = ['sq', 'en', 'de'].includes(String(req.query.gjuha || ''))
     ? String(req.query.gjuha)

@@ -17,6 +17,7 @@ const pages = require('../views/pages');
 const cartViews = require('../views/cart');
 const { layout } = require('../views/layout');
 const { normalizeLocale, DEFAULT_LOCALE } = require('../i18n');
+const logger = require('../logger');
 
 const router = express.Router();
 
@@ -103,6 +104,23 @@ function originFor(req) {
   return config.publicUrl || `${req.protocol}://${req.get('host')}`;
 }
 
+/**
+ * The signed-in shopper, or null.
+ *
+ * Read from the shopper cookie only. It is deliberately not part of
+ * pageContext(): that is shared with the static export and with admin pages,
+ * and only a storefront page needs to know who is shopping.
+ */
+function shopperFor(req) {
+  try {
+    const customers = require('../store/customers');
+    const found = customers.customerFromToken(req.cookies?.[customers.CUSTOMER_COOKIE]);
+    return found ? customers.publicCustomer(found.customer) : null;
+  } catch {
+    return null;
+  }
+}
+
 function sendPage(req, res, { status = 200, ...ctx }) {
   const { locale, settings, categories, user, title, description, body, jsonLd, noIndex } =
     pageContext(req, {}, res);
@@ -112,6 +130,7 @@ function sendPage(req, res, { status = 200, ...ctx }) {
       settings: { ...settings, __origin: originFor(req) },
       categories,
       user,
+      shopper: shopperFor(req),
       title: ctx.title ?? title,
       description,
       body: ctx.body ?? body,
@@ -433,6 +452,25 @@ router.get('/krahaso', (req, res) => {
 
 router.get('/porosit', (req, res) => {
   const ctx = pageContext(req);
+  const shopper = shopperFor(req);
+
+  /* An order needs an account.
+     Not to be obstructive — the cart survives the trip — but because the four
+     emails that follow (received, confirmed, shipped, receipt) have nowhere to
+     go without one, and an order history that lives only in one browser tab is
+     not a history. The visitor is sent to sign in and comes straight back.
+
+     The static export is the one exception: there is no server to sign in to,
+     and the build needs this page to exist because the cart links to it. It
+     sets STATIC_EXPORT itself; nothing in a running shop ever does. */
+  const exporting = process.env.STATIC_EXPORT === '1';
+  if (!shopper && !exporting) {
+    const next = `/porosit${ctx.locale === 'sq' ? '' : `?lang=${ctx.locale}`}`;
+    return res.redirect(303, `/llogaria/hyr?next=${encodeURIComponent(next)}${
+      ctx.locale === 'sq' ? '' : `&lang=${ctx.locale}`
+    }`);
+  }
+
   const branches = (Array.isArray(ctx.settings.locations) ? ctx.settings.locations : [])
     .filter((loc) => loc && loc.name);
   sendPage(req, res, {
@@ -440,7 +478,7 @@ router.get('/porosit', (req, res) => {
     description: ctx.settings.tagline,
     noIndex: true,
     body: cartViews
-      .checkout({ locale: ctx.locale, branches })
+      .checkout({ locale: ctx.locale, branches, shopper })
       .toString(),
   });
 });
@@ -457,6 +495,39 @@ router.get('/porosit', (req, res) => {
  * while costing a determined abuser nothing. The IP is stored for the shop
  * owner to look at if something turns out to be fraudulent after the fact.
  */
+/**
+ * The two emails an order placement produces.
+ *
+ * The customer's copy is in their own language, from the order record: the shop
+ * may be looking at the panel in Albanian while the customer ordered in German.
+ * The shop's copy always goes to the shop's own inbox, so a mistyped customer
+ * address cannot make a sale invisible.
+ */
+function notifyOrderPlaced(order, settings) {
+  try {
+    const mail = require('../mail');
+    const templates = require('../mail/templates');
+
+    if (order.email) {
+      mail.sendLater(
+        templates.build('placed', order, {
+          phone: settings.phone,
+          email: settings.email,
+          deliveryNote: settings.deliveryNote,
+        })
+      );
+    }
+
+    const shopInbox = config.mail.ordersTo || settings.email;
+    if (shopInbox) {
+      mail.sendLater(templates.shopMessage(order, { ...settings, orderInbox: shopInbox }));
+    }
+  } catch (error) {
+    /* An email that cannot even be built must not undo an order. */
+    logger.error({ message: error.message }, 'order: notification failed');
+  }
+}
+
 router.post('/porosit', ratelimit.orderLimiter(), async (req, res, next) => {
   try {
     const ctx = pageContext(req);
@@ -470,8 +541,14 @@ router.post('/porosit', ratelimit.orderLimiter(), async (req, res, next) => {
       lines = [];
     }
 
+    const shopper = shopperFor(req);
+    if (!shopper) {
+      return res.redirect(303, `/llogaria/hyr?next=${encodeURIComponent('/porosit')}`);
+    }
+
     const result = await store.createOrder(
       {
+        customerId: shopper.id,
         name: req.body.name,
         phone: req.body.phone,
         email: req.body.email,
@@ -504,6 +581,11 @@ router.post('/porosit', ratelimit.orderLimiter(), async (req, res, next) => {
           .toString(),
       });
     }
+
+    /* The order exists. Tell the customer it arrived, and tell the shop it
+       arrived, before redirecting — both are fire-and-forget, so a slow mail
+       server delays neither the redirect nor the receipt on the page. */
+    notifyOrderPlaced(result.order, ctx.settings);
 
     /* Redirect after POST so a refresh does not place a second order. The order
        id is the confirmation token: it is random and only the buyer sees it. */

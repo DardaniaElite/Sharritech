@@ -47,6 +47,13 @@ const MEDIA_ROOT = 'media';
 
 process.env.SITE_BASE = BASE;
 
+/* The export has no accounts and no sessions, and it must still render the
+   checkout shell — a static host cannot take an order, but the cart's "go to
+   checkout" button has to point at a page that explains that. This flag is the
+   one thing that lets /porosit render without a signed-in shopper, and it is
+   set here, by the build, and nowhere else. */
+process.env.STATIC_EXPORT = '1';
+
 /* Absolute URLs (canonical, og:url, JSON-LD) are rendered by the app from the
    request it received. In an export that request is always to localhost, so the
    app is told PUBLIC_URL before it loads config and the markup carries the real
@@ -227,6 +234,26 @@ function rewriteUrls(html, locale = 'sq') {
         `${tag.replace('data-static-checkout', 'data-static-checkout data-shop-email="' +
           escapeHtml(SHOP_EMAIL) + '"')}` +
         `<p class="static-notice" role="status">${checkoutNotice(locale)}</p>`
+    )
+    /* An account link has nowhere to go here: there is no server holding a
+       session. Point it at the checkout shell, which is the page that already
+       explains this deployment takes orders by phone, and say so once at the
+       top of that page rather than 789 times in a header it cannot satisfy. */
+    /* By the time this runs, the earlier passes have already turned /llogaria
+       into /Sharritech/llogaria-en.html, so every spelling has to match: with
+       or without a base prefix, with the language as a suffix or a query. */
+    .replace(
+      /(href=")(?:[^"]*\/)?llogaria(?:-(en|de))?(?:\.html)?(?:\?lang=(sq|en|de))?"/g,
+      (match, attr, suffixLang) => {
+        const files = localeFiles(`${prefix}/porosit`);
+        return `${attr}${files[suffixLang || locale]}"`;
+      }
+    )
+    /* Said once, above the form: on this host there is no basket behind it, so
+       the visitor should know before typing an address into it. */
+    .replace(
+      /(<form[^>]*data-static-checkout[^>]*>)/g,
+      (match) => `${match}<p class="static-notice" role="status">${accountNotice(locale)}</p>`
     );
 }
 
@@ -252,6 +279,23 @@ function checkoutNotice(locale) {
     sq: `Katalog statik: kur të dërgoni, hapet email-i juaj me porosinë të gatshme për ${SHOP_EMAIL}. Nëse preferoni, telefononi.`,
     en: `Static catalogue: pressing Send opens your email app with the order ready to go to ${SHOP_EMAIL}. You can always phone instead.`,
     de: `Statischer Katalog: Beim Senden öffnet sich Ihr E-Mail-Programm mit der fertigen Bestellung an ${SHOP_EMAIL}. Sie können auch einfach anrufen.`,
+  };
+  return escapeHtml(text[locale] || text.sq);
+}
+
+/**
+ * Accounts are a server feature.
+ *
+ * The header links to the account page on every page, and the link is right —
+ * on the real shop. On a static host there is no session to look up and no
+ * order to show, so the link is pointed at the checkout shell, which already
+ * explains the catalogue has no basket behind it, and this notice says why.
+ */
+function accountNotice(locale) {
+  const text = {
+    sq: 'Llogaritë dhe porositë online kërkojnë faqen e plotë të dyqanit. Këtu mund të shikoni katalogun; porositë merren me telefon ose email.',
+    en: 'Accounts and online orders live on the full shop. This is the catalogue; orders are taken by phone or email.',
+    de: 'Konten und Online-Bestellungen gibt es im vollständigen Shop. Hier ist der Katalog; Bestellungen nehmen wir per Telefon oder E-Mail an.',
   };
   return escapeHtml(text[locale] || text.sq);
 }

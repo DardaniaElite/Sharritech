@@ -1905,3 +1905,305 @@ table.data .row-actions { display: flex; gap: 6px; justify-content: flex-end; }
   .hero-search { padding-left: 14px; }
   .hero-search-btn { padding: 11px 16px; }
 }
+
+/* ==========================================================================
+   Accounts, orders and the courier screen
+   ========================================================================== */
+
+.account-section { padding-top: 34px; }
+.account-card {
+  max-width: 460px;
+  margin: 16px auto 0;
+  padding: 22px;
+}
+.account-section .account-card + * { margin-top: 16px; }
+
+/* The Google button carries the brand's own colours, so it must not inherit
+   the shop's blue: a "Sign in with Google" that is not Google blue reads as a
+   fake, and users are (rightly) trained to distrust that. */
+.btn-google {
+  --btn-bg: #fff;
+  --btn-fg: #3c4043;
+  border-color: #dadce0;
+  gap: 10px;
+  font-weight: 600;
+}
+.btn-google:hover { background: #f8f9fa; border-color: #c6c9cc; }
+
+.account-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+  color: var(--ink-400, #9aa4b2);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.account-or::before,
+.account-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.account-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 16px;
+  font-size: 0.85rem;
+}
+
+.account-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-top: 14px;
+  background: var(--surface-2);
+  border-radius: var(--r-md);
+}
+.account-head > div { display: flex; flex-direction: column; gap: 2px; }
+
+.section-subtitle {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin: 26px 0 12px;
+}
+
+/* Header avatar: one letter, so a signed-in shopper sees themselves without a
+   name taking up the space a search box needs. */
+.account-initial {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--brand-600, #234fd0);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.account-btn.is-signed-in { padding: 3px; }
+
+/* ------------------------------------------------------------ order list */
+
+.order-list { display: flex; flex-direction: column; gap: 10px; }
+.order-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.order-row:hover { border-color: var(--line-strong); box-shadow: var(--shadow-sm); }
+.order-row-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.order-row-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.85rem;
+  color: var(--ink-600);
+}
+.order-row-side b { color: var(--ink-900); }
+
+/* -------------------------------------------------------- order timeline */
+
+.order-timeline { margin: 18px 0 4px; }
+.order-timeline ol {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.order-timeline li {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.76rem;
+  text-align: center;
+  color: var(--ink-500);
+}
+/* The connector: a line from each step to the next, drawn behind the dots. */
+.order-timeline li::before {
+  content: '';
+  position: absolute;
+  top: 7px;
+  left: -50%;
+  width: 100%;
+  height: 3px;
+  background: var(--line);
+}
+.order-timeline li:first-child::before { display: none; }
+.order-timeline li.step-done::before,
+.order-timeline li.step-current::before { background: var(--brand-600, #234fd0); }
+
+.order-timeline .dot {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 3px solid var(--line);
+  background: var(--surface);
+  z-index: 1;
+}
+.order-timeline li.step-done .dot {
+  border-color: var(--brand-600, #234fd0);
+  background: var(--brand-600, #234fd0);
+}
+.order-timeline li.step-current .dot {
+  border-color: var(--brand-600, #234fd0);
+  background: var(--surface);
+  box-shadow: 0 0 0 4px rgba(35, 79, 208, 0.14);
+}
+.order-timeline li.step-current .label { color: var(--ink-900); font-weight: 600; }
+.order-timeline li.step-done .label { color: var(--ink-700, #3f4955); }
+.order-timeline.is-cancelled .dot { border-color: var(--err-500, #dc2626); }
+
+.order-history { margin: 8px 0 0; padding: 0; list-style: none; }
+.order-history li {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  padding: 6px 0;
+  font-size: 0.88rem;
+}
+.order-history .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand-600, #234fd0);
+  flex-shrink: 0;
+}
+
+/* ------------------------------------------------------- courier screen */
+
+.courier-body {
+  background: var(--surface-2);
+  min-height: 100vh;
+}
+.courier-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  background: var(--ink-900, #0b1120);
+  color: #fff;
+}
+.courier-head > div { display: flex; align-items: center; gap: 10px; }
+.courier-user { font-size: 0.85rem; }
+.courier-user form { margin: 0; }
+.courier-head .btn-ghost { color: #fff; border-color: rgba(255, 255, 255, 0.3); }
+.courier-head .btn-ghost:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+
+.courier-main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 18px 14px 60px;
+}
+.courier-title,
+.courier-subtitle {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin: 4px 0 12px;
+}
+.courier-subtitle { margin-top: 28px; color: var(--ink-600); }
+
+.courier-list { display: flex; flex-direction: column; gap: 12px; }
+.courier-list-done .courier-card { opacity: 0.72; }
+
+.courier-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+.courier-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+}
+.courier-card-head > div { display: flex; align-items: center; gap: 8px; }
+.courier-card-body { padding: 14px 16px 16px; }
+
+.courier-who,
+.courier-phone,
+.courier-address {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+}
+.courier-who svg,
+.courier-phone svg,
+.courier-address svg { flex-shrink: 0; margin-top: 3px; color: var(--ink-500); }
+.courier-phone a { font-weight: 600; }
+
+.courier-items {
+  margin: 10px 0;
+  padding: 10px 0 0;
+  list-style: none;
+  border-top: 1px dashed var(--line);
+  font-size: 0.86rem;
+}
+.courier-items li { padding: 2px 0; }
+
+.courier-note {
+  margin: 8px 0;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border-left: 3px solid var(--warn-500, #d97706);
+  border-radius: var(--r-sm);
+  font-size: 0.85rem;
+}
+
+.courier-actions { margin-top: 14px; }
+.courier-actions .btn { gap: 8px; }
+.courier-actions .tiny { margin: 8px 0 0; text-align: center; }
+
+.courier-empty {
+  padding: 46px 20px;
+  text-align: center;
+  color: var(--ink-500);
+}
+.courier-empty svg { color: var(--ok-600, #15803d); }
+
+/* --------------------------------------------------------- admin outbox */
+
+.outbox-preview {
+  width: 100%;
+  height: 520px;
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: #f5f2ee;
+}
+
+/* The address is suggested inline rather than in a modal: one tap to accept,
+   and the button never covers the field the visitor is typing in. */
+.email-suggest {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.email-suggest input { flex: 1; min-width: 0; }
+.email-suggest .btn { white-space: nowrap; }
