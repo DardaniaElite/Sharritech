@@ -130,10 +130,12 @@ function rewriteUrls(html, locale = 'sq') {
         return `${attr}="${prefix}/${target}${tail}"`;
       }
       if (attr === 'action') {
-        // A GET form on a static host has no server to submit to. Leave the
-        // action empty so the browser stays on this page and reposts to it,
-        // where js/site.js handles the search client-side.
-        return 'data-static-form="1"';
+        /* A GET form on a static host has no server to submit to. The search
+           box is handled client-side; when the page has no catalogue of its
+           own (the home page, a product page), the handler needs to know where
+           the whole catalogue lives. Every other action is a search action. */
+        return 'data-static-form="1" data-static-search-target="' +
+          `${prefix}/${target.replace(/\/$/, '')}.html"`;
       }
       // a route: give it its .html extension, because GitHub Pages has no router
       return `${attr}="${prefix}/${target.replace(/\/$/, '')}.html${tail}"`;

@@ -660,6 +660,27 @@
   var staticForm = document.querySelector('form[data-static-form]');
   var catalog = document.querySelector('[data-catalog]');
 
+  /* Search from a page that has no catalogue on it — the home page, a product
+     page, the contact page. In the static build there is no server to answer a
+     GET, and the form's own action was stripped, so submitting it reloaded the
+     same page and appeared to do nothing at all. The whole catalogue lives at
+     /produkte.html, so a search from anywhere else is simply a link to it. */
+  var elsewhere = document.querySelector('[data-static-search-target]');
+
+  if (staticForm && !catalog && elsewhere) {
+    var box = staticForm.querySelector('input[name="q"]');
+    var target = elsewhere.getAttribute('data-static-search-target');
+    staticForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var term = box ? String(box.value || '').trim() : '';
+      var url = target;
+      if (term) url += '?q=' + encodeURIComponent(term);
+      var lang = staticForm.querySelector('input[name="lang"]');
+      if (term && lang) url += '&lang=' + encodeURIComponent(lang.value);
+      window.location.href = url;
+    });
+  }
+
   if (staticForm && catalog) {
     var cards = Array.prototype.slice.call(catalog.querySelectorAll('.product-card'));
     var empty = catalog.querySelector('[data-catalog-empty]');
