@@ -61,7 +61,7 @@ function isConfigured() {
 function fromAddress() {
   if (config.mail.from) return config.mail.from;
   if (config.mail.user) return config.mail.user;
-  return 'SharriTech <sharritech@outlook.com>';
+  return 'SharriTech <sharritech@sharritech.com>';
 }
 
 /**
@@ -235,9 +235,12 @@ function diagnose(result) {
     }
     if (microsoft) {
       return (
-        'Outlook refused the password. It must be an app password, which requires ' +
-        'two-step verification. Outlook has stopped offering app passwords on many ' +
-        'personal accounts — if the option is missing, use Gmail for sending instead.'
+        'Outlook refused the password, and this is expected: Microsoft turned off ' +
+        'password sign-in for personal outlook.com, hotmail.com, live.com and msn.com ' +
+        'mailboxes in September 2024, and an app password counts as a password. There ' +
+        'is no setting in this app that makes it work. Send through Gmail instead ' +
+        '(smtp.gmail.com with a 16-character app password) and leave MAIL_ORDERS_TO on ' +
+        'the Outlook address — the shop still receives its copy there.'
       );
     }
     return 'The mail server refused the username or password. Check SMTP_USER and SMTP_PASS.';
@@ -263,6 +266,34 @@ function diagnose(result) {
     return 'The From address was rejected. MAIL_FROM must be the mailbox in SMTP_USER.';
   }
 
+  return '';
+}
+
+/**
+ * Whether this mailbox can send at all, before anyone tries.
+ *
+ * Not a guess about settings: Microsoft ended password sign-in for personal
+ * outlook.com / hotmail.com / live.com / msn.com mailboxes in September 2024,
+ * and an app password is a password. Nodemailer here authenticates with a
+ * username and password, so those mailboxes cannot work whatever is typed into
+ * SMTP_PASS — and the failure arrives as a bare "535 Authentication
+ * unsuccessful", which reads like a typo.
+ */
+function providerIssue() {
+  const host = String(config.mail.host || '').toLowerCase();
+  const user = String(config.mail.user || '');
+  const personal = /@(outlook|hotmail|live|msn)\.(com|co\.[a-z]+)$/i.test(user);
+  const microsoftHost = /smtp(-mail)?\.(office365|outlook)\.com$|^smtp\.office365\.com$/.test(host);
+
+  if (!config.mail.host) return '';
+  if (personal && microsoftHost) {
+    return (
+      'A personal Outlook/Hotmail mailbox cannot send through here: Microsoft turned off ' +
+      'password sign-in for these accounts in September 2024, and an app password counts ' +
+      'as a password. Use Gmail for sending (smtp.gmail.com, 16-character app password) ' +
+      'and set MAIL_ORDERS_TO to this address so the shop still receives its copy.'
+    );
+  }
   return '';
 }
 
@@ -348,6 +379,7 @@ async function sendTest(actor) {
 module.exports = {
   fromWarning,
   diagnose,
+  providerIssue,
   send,
   sendLater,
   isConfigured,

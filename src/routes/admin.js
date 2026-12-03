@@ -1076,8 +1076,9 @@ router.get('/email', (req, res) => {
        customer says they got nothing. Say it here, where the settings are. */
     fromWarning: mail.fromWarning(),
     /* The server's own words are precise but written for a postmaster; this is
-       the sentence that names what to change. */
-    mailAdvice: mail.diagnose(diag || testResult || null),
+       the sentence that names what to change. A mailbox that cannot send at all
+       is said first, before it is tried. */
+    mailAdvice: mail.providerIssue() || mail.diagnose(diag || testResult || null),
   });
 });
 

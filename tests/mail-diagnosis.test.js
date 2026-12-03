@@ -132,8 +132,63 @@ describe('mail diagnosis: the outbox page keeps its result', () => {
 
   test('the views receive the advice field', () => {
     const source = fs.readFileSync(path.join(ROOT, 'src', 'routes', 'admin.js'), 'utf8');
-    assert.match(source, /mailAdvice:\s*mail\.diagnose/, 'the route does not pass the advice to the view');
+    assert.match(source, /mailAdvice:\s*mail\.(providerIssue|diagnose)/, 'the route does not pass the advice to the view');
     const views = fs.readFileSync(path.join(ROOT, 'src', 'views', 'admin.js'), 'utf8');
     assert.match(views, /mailAdvice/, 'the view does not render the advice');
+  });
+});
+
+/**
+ * A mailbox that cannot send, said before it is tried.
+ *
+ * Microsoft ended password sign-in for personal outlook.com / hotmail.com /
+ * live.com / msn.com mailboxes on 16 September 2024. An app password is a
+ * password, so it is refused too; the only supported route is OAuth, which this
+ * app does not use for sending. Without this check the failure arrives as
+ * "535 Authentication unsuccessful", which reads like a mistyped password and
+ * sends the owner looking for a setting that does not exist.
+ */
+describe('mail diagnosis: a personal Outlook mailbox cannot send', () => {
+  const issueWith = (env) => {
+    const { execFileSync } = require('child_process');
+    const out = execFileSync(
+      process.execPath,
+      [
+        '-e',
+        `require(${JSON.stringify(path.join(ROOT, 'src', 'config.js'))});` +
+          `const mail = require(${JSON.stringify(path.join(ROOT, 'src', 'mail'))});` +
+          `process.stdout.write(JSON.stringify(mail.providerIssue()));`,
+      ],
+      { env: { PATH: process.env.PATH, DATA_DIR: '/tmp/sharritech-provider-issue', ...env }, encoding: 'utf8' }
+    );
+    return JSON.parse(out);
+  };
+
+  test('an @outlook.com mailbox on the Microsoft host is called out', () => {
+    const issue = issueWith({ SMTP_HOST: 'smtp.office365.com', SMTP_USER: 'sharritech@outlook.com' });
+    assert.match(issue, /September 2024/);
+    assert.match(issue, /Gmail/i, 'does not name the way that works');
+    assert.match(issue, /MAIL_ORDERS_TO/, 'does not say the shop can still receive its copy');
+  });
+
+  test('the personal Microsoft host is recognised too', () => {
+    assert.match(issueWith({ SMTP_HOST: 'smtp-mail.outlook.com', SMTP_USER: 'a@hotmail.com' }), /cannot send/);
+  });
+
+  test('Gmail is not affected', () => {
+    assert.equal(issueWith({ SMTP_HOST: 'smtp.gmail.com', SMTP_USER: 'shop@gmail.com' }), '');
+  });
+
+  test('an Outlook address used only as the shop inbox is not affected', () => {
+    assert.equal(issueWith({ SMTP_HOST: 'smtp.gmail.com', SMTP_USER: 'shop@gmail.com' }), '');
+  });
+
+  test('nothing configured produces no claim', () => {
+    assert.equal(issueWith({}), '');
+  });
+
+  test('the panel shows this before any error text', () => {
+    const source = fs.readFileSync(path.join(ROOT, 'src', 'routes', 'admin.js'), 'utf8');
+    assert.match(source, /mailAdvice:\s*mail\.providerIssue\(\)\s*\|\|/, 'the route does not check the provider first');
   });
 });

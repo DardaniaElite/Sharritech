@@ -47,6 +47,28 @@ changing the account password. Use it as `SMTP_PASS`.
 
 ---
 
+## 1a. First: can this mailbox send at all?
+
+Microsoft turned off **password sign-in** for personal `outlook.com`,
+`hotmail.com`, `live.com` and `msn.com` mailboxes on **16 September 2024**. An
+app password is a password, so it is refused too — the only route Microsoft
+still supports for these mailboxes is OAuth, which this app does not use for
+sending. Typing an app password into `SMTP_PASS` for a personal Outlook address
+produces `535 Authentication unsuccessful` no matter how correct it is.
+
+Gmail still accepts app passwords, so the shipped configuration sends from a
+Gmail account and delivers the shop's copy to the Outlook address:
+
+| Role | Address | Why |
+| --- | --- | --- |
+| Sends | a `@gmail.com` mailbox | the only one of the two that still allows a password to be used from an app |
+| Receives the shop's copy | `sharritech@outlook.com` | receiving is unaffected — this is where orders land |
+
+The admin panel now says this before anything is tried, rather than after a
+failure that looks like a typo.
+
+---
+
 ## 1b. Sending through Gmail
 
 This is the shortest path for a shop that already has a Gmail account, and it
