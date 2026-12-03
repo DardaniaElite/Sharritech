@@ -82,6 +82,11 @@ function emptyStore() {
       statsYears: 10,
       defaultLocale: config.defaults.locale,
       maintenance: false,
+      /* Cookie consent and the nearest-branch helper are both optional. The
+         helper exists to be useful, never to gate anything: nothing on the site
+         refuses a visitor for declining it. */
+      cookieNotice: true,
+      branchHelper: false,
     },
     users: [],
     sessions: [],

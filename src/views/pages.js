@@ -7,6 +7,7 @@
 const { html, raw, formatPrice, qs, telHref, telDisplay, waHref, isDialable } = require('./helpers');
 const { icon } = require('./icons');
 const { t } = require('../i18n');
+const { branchHelper } = require('./consent');
 const { thumbFor } = require('../image');
 const c = require('./components');
 
@@ -531,6 +532,9 @@ function contact({ locale, settings, sent, error, values = {} }) {
             ? html`
               <div class="locations">
                 <h2 class="locations-title">${t(locale, 'contact.locations')}</h2>
+                ${settings.branchHelper
+                  ? branchHelper({ locale, locations })
+                  : ''}
                 <div class="locations-grid">
                   ${locations.map(
                     (loc, i) => html`

@@ -70,12 +70,35 @@ async function updateSettings(payload, actor) {
             address: security.cleanText(loc && loc.address, 200),
             phone: security.cleanText(loc && loc.phone, 40),
             hours: security.cleanText(loc && loc.hours, 120),
+            /* Optional coordinates, used only by the nearest-branch helper.
+               Absent is fine: the helper simply cannot measure that branch. */
+            lat: coordinate(loc && loc.lat, 90),
+            lng: coordinate(loc && loc.lng, 180),
           }))
           .filter((loc) => loc.name || loc.address)
           .slice(0, 6),
     };
+    /**
+     * A latitude or longitude, or null.
+     *
+     * Null rather than 0: 0 is a real coordinate in the Gulf of Guinea, and
+     * treating a missing value as 0 would put a Kosovo shop in the ocean and
+     * confidently call it the nearest branch.
+     */
+    const coordinate = (value, limit) => {
+      if (value === undefined || value === null || value === '') return null;
+      const parsed = Number.parseFloat(value);
+      if (!Number.isFinite(parsed) || Math.abs(parsed) > limit) return null;
+      return parsed;
+    };
+
     for (const [key, clean] of Object.entries(fields)) {
       if (payload[key] !== undefined) s.settings[key] = clean(payload[key]);
+    }
+    /* Checkboxes: an unticked box is simply absent from the payload, so these
+       cannot be read like the text fields above. */
+    for (const flag of ['cookieNotice', 'branchHelper']) {
+      s.settings[flag] = Boolean(payload[flag]);
     }
     if (payload.statsYears !== undefined) {
       const years = Number.parseInt(payload.statsYears, 10);

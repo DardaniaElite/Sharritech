@@ -7,6 +7,7 @@
 
 const { html, raw, localeHref, telHref, telDisplay, waHref, isDialable, safeUrl } = require('./helpers');
 const { icon } = require('./icons');
+const { cookieNotice } = require('./consent');
 const { t } = require('../i18n');
 
 const CATEGORY_NAV_LIMIT = 6;
@@ -285,6 +286,7 @@ function layout(ctx) {
   ${header({ settings, locale, path, pathname, categories, user })}
   <main id="main">${raw(body)}</main>
   ${footer({ settings, locale, categories })}
+  ${settings.cookieNotice !== false ? cookieNotice({ locale }) : ''}
   <script src="/js/site.js" defer></script>
 </body>
 </html>`;

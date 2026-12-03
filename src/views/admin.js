@@ -1364,6 +1364,21 @@ function settingsPage({ user, stats, settings, flash, missing = [] }) {
                       <input class="input" id="loc-${i}-hours" name="locations[${i}][hours]"
                              value="${loc.hours}" maxlength="120" placeholder="06:00–23:00, çdo ditë">
                     </div>
+                    <div class="field-row">
+                      <div class="field">
+                        <label for="loc-${i}-lat">Gjerësia (opsionale)</label>
+                        <input class="input" id="loc-${i}-lat" name="locations[${i}][lat]"
+                               value="${loc.lat === null || loc.lat === undefined ? '' : loc.lat}"
+                               inputmode="decimal" placeholder="42.6305">
+                      </div>
+                      <div class="field">
+                        <label for="loc-${i}-lng">Gjatësia (opsionale)</label>
+                        <input class="input" id="loc-${i}-lng" name="locations[${i}][lng]"
+                               value="${loc.lng === null || loc.lng === undefined ? '' : loc.lng}"
+                               inputmode="decimal" placeholder="20.8939">
+                        <span class="hint">Nevojiten vetëm për ndihmësin e degës më të afërt.</span>
+                      </div>
+                    </div>
                   </fieldset>
                 `
               )}
@@ -1393,6 +1408,18 @@ function settingsPage({ user, stats, settings, flash, missing = [] }) {
                       <input class="input" id="loc-new-hours" name="locations[${locations.length}][hours]"
                              maxlength="120" placeholder="06:00–23:00, çdo ditë">
                     </div>
+                    <div class="field-row">
+                      <div class="field">
+                        <label for="loc-new-lat">Gjerësia (opsionale)</label>
+                        <input class="input" id="loc-new-lat" name="locations[${locations.length}][lat]"
+                               inputmode="decimal" placeholder="42.6305">
+                      </div>
+                      <div class="field">
+                        <label for="loc-new-lng">Gjatësia (opsionale)</label>
+                        <input class="input" id="loc-new-lng" name="locations[${locations.length}][lng]"
+                               inputmode="decimal" placeholder="20.8939">
+                      </div>
+                    </div>
                   </fieldset>
                 `
                 : ''}
@@ -1400,6 +1427,30 @@ function settingsPage({ user, stats, settings, flash, missing = [] }) {
           </div>
 
           <div class="form-sticky">
+            <div class="card-box">
+              <div class="card-box-head"><h2>Vizitorët</h2></div>
+              <div class="card-box-body">
+                <label class="checkbox mb-10">
+                  <input type="checkbox" name="cookieNotice" value="1"
+                         ${raw(settings.cookieNotice !== false ? 'checked' : '')}>
+                  <span>
+                    <b>Shfaq njoftimin për cookies</b><br>
+                    <span class="hint">Një shirit i vogël që shpjegon se çfarë ruajmë dhe lejon
+                    vetëm atë që është e nevojshme. Pa kuti të fshehta e pa kërkesa për leje.</span>
+                  </span>
+                </label>
+                <label class="checkbox">
+                  <input type="checkbox" name="branchHelper" value="1"
+                         ${raw(settings.branchHelper ? 'checked' : '')}>
+                  <span>
+                    <b>Ndihmësi i degës më të afërt</b><br>
+                    <span class="hint">Një buton në kontakt që tregon degën më të afërt.
+                    Ai e kërkon lejen e vendndodhjes vetëm kur e shtypni, dhe nuk bllokon
+                    asnjë porosi nëse nuk pranohet.</span>
+                  </span>
+                </label>
+              </div>
+            </div>
             <div class="card-box">
               <div class="card-box-head"><h2>Rreth nesh</h2></div>
               <div class="card-box-body">

@@ -819,6 +819,132 @@
     });
   }
 
+  /* -------------------------------------------------- cookie notice */
+  /*
+   * The notice only ever records a choice. Nothing is hidden behind it, and a
+   * visitor who never answers is not treated differently from one who says no —
+   * the banner is shown once, then left alone.
+   */
+  (function cookieNotice() {
+    var notice = document.querySelector('[data-cookie-notice]');
+    if (!notice) return;
+    var KEY = 'sharritech.consent.v1';
+    var stored = null;
+    try {
+      stored = window.localStorage.getItem(KEY);
+    } catch (error) {
+      /* Private mode with storage disabled: still show the notice, just do not
+         remember. Blocking on a failed write would be worse than forgetting. */
+      stored = null;
+    }
+    if (stored) return;
+
+    notice.hidden = false;
+
+    function choose(value) {
+      try {
+        window.localStorage.setItem(KEY, value);
+      } catch (error) {
+        /* Nothing to do: the choice applies to this page view only. */
+      }
+      notice.hidden = true;
+    }
+
+    var accept = notice.querySelector('[data-cookie-accept]');
+    var essential = notice.querySelector('[data-cookie-essential]');
+    if (accept) accept.addEventListener('click', function () { choose('all'); });
+    if (essential) essential.addEventListener('click', function () { choose('essential'); });
+  })();
+
+  /* ------------------------------------------------ nearest branch */
+  /*
+   * Location is asked for only when this button is pressed, and the answer is
+   * used on the device to pick a branch. It is never sent anywhere, never
+   * stored, and nothing on the site depends on it.
+   */
+  document.querySelectorAll('[data-branch-helper]').forEach(function (helper) {
+    var button = helper.querySelector('[data-branch-find]');
+    var result = helper.querySelector('[data-branch-result]');
+    var points = helper.querySelectorAll('[data-branch-point]');
+    if (!button || !result) return;
+
+    /* Haversine, in kilometres. Plenty accurate at the scale of two branches a
+       few kilometres apart, and no library needed. */
+    function distanceKm(lat1, lng1, lat2, lng2) {
+      var R = 6371;
+      var toRad = Math.PI / 180;
+      var dLat = (lat2 - lat1) * toRad;
+      var dLng = (lng2 - lng1) * toRad;
+      var a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) *
+          Math.sin(dLng / 2) * Math.sin(dLng / 2);
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function show(text) {
+      result.textContent = text;
+      result.hidden = false;
+    }
+
+    button.addEventListener('click', function () {
+      if (!window.navigator.geolocation) {
+        /* No location support: say which branches exist instead of failing. */
+        show(helper.dataset.labelAll || '');
+        return;
+      }
+      button.disabled = true;
+      show(helper.dataset.labelAsking || '…');
+
+      window.navigator.geolocation.getCurrentPosition(
+        function (position) {
+          button.disabled = false;
+          var best = null;
+          points.forEach(function (point) {
+            var km = distanceKm(
+              position.coords.latitude,
+              position.coords.longitude,
+              Number(point.dataset.lat),
+              Number(point.dataset.lng)
+            );
+            if (!best || km < best.km) best = { km: km, point: point };
+          });
+          if (!best) {
+            show(helper.dataset.labelAll || '');
+            return;
+          }
+          var name = best.point.dataset.name || '';
+          var address = best.point.dataset.address || '';
+          result.textContent = '';
+          var label = document.createElement('strong');
+          label.textContent = helper.dataset.labelNearest || '';
+          var line = document.createElement('div');
+          line.textContent = name + (address ? ' — ' + address : '') +
+            ' (' + best.km.toFixed(1) + ' km)';
+          result.appendChild(label);
+          result.appendChild(line);
+          result.hidden = false;
+        },
+        function () {
+          /* Refused, timed out or unavailable — all the same to us. Show the
+             branches and move on. No second prompt, no nagging. */
+          button.disabled = false;
+          show(helper.dataset.labelDenied || '');
+          var all = document.createElement('ul');
+          all.className = 'branch-all';
+          points.forEach(function (point) {
+            var item = document.createElement('li');
+            item.textContent = (point.dataset.name || '') +
+              (point.dataset.address ? ' — ' + point.dataset.address : '');
+            all.appendChild(item);
+          });
+          result.appendChild(all);
+        },
+        { timeout: 8000, maximumAge: 300000 }
+      );
+    });
+  });
+
   /* --------------------------------------------------- clear search box */
   document.querySelectorAll('input[type="search"]').forEach(function (input) {
     input.addEventListener('keydown', function (event) {
