@@ -168,6 +168,79 @@ function recent(limit = 50) {
   return (Array.isArray(outbox) ? outbox : []).slice(0, limit);
 }
 
+/**
+ * A real connection check, for the admin panel.
+ *
+ * Deliberately separate from send(): nodemailer's verify() performs the TLS
+ * handshake and the AUTH exchange without putting a message into anyone's
+ * inbox, which is exactly the question a shopkeeper is asking when they cannot
+ * tell whether the receipt went out.
+ *
+ * Returns the server's own words on failure, and never the password — the error
+ * objects nodemailer produces contain host, port, code and command, not
+ * credentials, and this function does not add any.
+ */
+async function verify() {
+  if (!config.mail.host) {
+    return { ok: false, reason: 'not-configured', message: 'SMTP_HOST is empty — messages are being recorded, not sent.' };
+  }
+  const tx = getTransporter();
+  if (!tx) {
+    return { ok: false, reason: 'no-transport', message: transporterError || 'The SMTP transport could not be created.' };
+  }
+  try {
+    await tx.verify();
+    return {
+      ok: true,
+      reason: 'ok',
+      host: config.mail.host,
+      port: config.mail.port,
+      secure: config.mail.secure,
+      user: config.mail.user ? config.mail.user.replace(/(^.).*(@.*$)/, '$1***$2') : '',
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      reason: 'rejected',
+      code: String(error.code || '').slice(0, 40),
+      message: String(error.message || error).slice(0, 300),
+    };
+  }
+}
+
+/**
+ * The one message an admin may trigger by hand.
+ *
+ * The recipient is never a parameter: this can only address the shop's own
+ * order inbox (config.mail.ordersTo) or, failing that, an address the caller
+ * passes in that must equal config.mail.user. Without that constraint the
+ * button would be a way to use the shop as a relay to any address on earth.
+ */
+async function sendTest(actor) {
+  const to = (config.mail.ordersTo || config.mail.user || '').trim();
+  if (!to) {
+    return { ok: false, error: 'Set MAIL_ORDERS_TO (or SMTP_USER) before sending a test.' };
+  }
+  const when = new Date().toISOString();
+  const html = `<div style="font-family:system-ui,sans-serif;max-width:520px">
+    <h1 style="font-size:18px;margin:0 0 8px">Test message</h1>
+    <p style="color:#465873;line-height:1.6;margin:0 0 16px">
+      If you are reading this, the shop can send email. Nothing else was sent.
+    </p>
+    <table style="font-size:13px;color:#465873;border-collapse:collapse">
+      <tr><td style="padding:3px 12px 3px 0">Sent at</td><td>${when}</td></tr>
+      <tr><td style="padding:3px 12px 3px 0">Triggered by</td><td>${String(actor || 'admin').replace(/[<>&]/g, '')}</td></tr>
+    </table>
+  </div>`;
+  return send({
+    to,
+    subject: 'SharriTech — test message',
+    html,
+    kind: 'test',
+    locale: 'sq',
+  });
+}
+
 module.exports = {
   send,
   sendLater,
@@ -175,4 +248,6 @@ module.exports = {
   fromAddress,
   recent,
   getTransporter,
+  verify,
+  sendTest,
 };

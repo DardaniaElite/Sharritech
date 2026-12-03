@@ -12,20 +12,25 @@ const { t } = require('../i18n');
 
 const CATEGORY_NAV_LIMIT = 6;
 
-/** Brand link with an animated, accessible SharriTech symbol. */
 /**
- * Brand mark.
+ * The SharriTech symbol, inlined.
  *
- * Kept as a template rather than built inline so the gradient id can be made
- * unique per instance (see brandLink). The mark is inline SVG on purpose: it
- * animates with CSS and needs no extra request.
+ * One continuous 4.8-unit stroke that climbs Sharri's ridge, drops into the
+ * saddle between the two peaks, then climbs the major ridge and turns straight
+ * down to become the stem of a T. The crossbar sits under the crest, where a T's
+ * bar belongs. So the same six points are a mountain and a letter: the shop's
+ * home in the Sharri mountains, and the T of Tech.
+ *
+ * Two paths rather than one, because the hover state redraws the ridge while the
+ * crossbar stays put — a single merged path cannot do that. Both come from the
+ * same numbers in brand/scripts/build-logo.js, so the header cannot drift away
+ * from the exported logo files.
+ *
+ * 60.53 is the ridge's own length; the draw animation needs it for dasharray.
  */
-const MARK_TEMPLATE = `<svg class="brand-mark-svg" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
-  <defs><linearGradient id="__GRADIENT_ID__" x1="7" y1="7" x2="41" y2="41" gradientUnits="userSpaceOnUse"><stop stop-color="#8BC5FF"/><stop offset=".52" stop-color="#4388F5"/><stop offset="1" stop-color="#765CF4"/></linearGradient></defs>
-  <rect class="brand-mark-bg" x="1" y="1" width="46" height="46" rx="14"/>
-  <path class="brand-mark-ridge" d="M9 31.5 17.4 15l6.1 11.3 5.4-9.1 10.1 14.3" fill="none" stroke="url(#__GRADIENT_ID__)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <path class="brand-mark-spark" d="m29.4 8.8-2.1 6.1 5.1-1.1-4.2 7.1" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle class="brand-mark-orbit" cx="37.4" cy="10.8" r="2" fill="#8BC5FF"/>
+const MARK_TEMPLATE = `<svg class="brand-mark-svg" viewBox="1.6 6 35.8 25.4" aria-hidden="true" focusable="false">
+  <path class="brand-mark-ridge" d="M4 29 L11.4 16.6 L17.8 24.8 L27 10.4 L27 29" fill="none" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round" pathLength="60.53"/>
+  <rect class="brand-mark-bar" x="13" y="6" width="26" height="4.8" rx="2.4"/>
 </svg>`;
 
 /**
@@ -44,21 +49,16 @@ function brandLink(settings, locale, slot) {
   const splitAt = clean.toLowerCase().lastIndexOf('tech');
   const first = splitAt > 1 ? clean.slice(0, splitAt) : clean;
   const second = splitAt > 1 ? clean.slice(splitAt) : '';
-  /*
-   * The mark is an inline SVG so it can animate, and an inline SVG that uses a
-   * gradient needs an id to reference. That id must be unique per instance:
-   * this logo renders in the header, the mobile drawer and the footer, so a
-   * hardcoded id put three identical ids in every document. The audit flags
-   * that as invalid HTML, and a duplicate id means the browser resolves
-   * url(#...) to whichever copy it found first.
-   */
-  const gradientId = `sharriMarkGradient-${slot}`;
-  const mark = MARK_TEMPLATE.replace(/__GRADIENT_ID__/g, gradientId);
+  /* The mark is inline so it can animate with CSS and costs no request. It no
+     longer carries a gradient id: the symbol is two flat colours by design, so
+     the "duplicate id in three places" problem it used to have is gone. `slot`
+     is still passed by the call sites and still names the instance, which the
+     footer and drawer variants use for their own styling hooks. */
   return html`
     <a href="${localeHref('/', locale)}" class="brand"
        aria-label="${name} — ${settings.tagline || 'Technology and home appliances'}">
-      ${raw(mark)}
-      <span class="brand-text">
+      ${raw(MARK_TEMPLATE)}
+      <span class="brand-text" data-slot="${slot}">
         <span class="brand-name">${first}<em>${second}</em></span>
         <span class="brand-tag">${settings.tagline || ''}</span>
       </span>
@@ -351,6 +351,10 @@ function layout(ctx) {
   <meta property="og:url" content="${canonical}">
   <link rel="stylesheet" href="/css/site.css">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <!-- The .ico is the fallback for browsers that ignore SVG icons; the
+       apple-touch-icon is what iOS puts on a home screen. -->
+  <link rel="alternate icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
   <meta name="theme-color" content="#0b1120">
   <meta property="og:type" content="${ogType}">
   <meta property="og:site_name" content="${settings.brandName || 'SharriTech'}">

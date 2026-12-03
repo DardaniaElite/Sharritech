@@ -1178,7 +1178,7 @@ function ordersPage({ user, stats, orders, filter = 'open', flash }) {
  * injected into this page — it is our own template, but "our own template" is
  * how stored XSS usually starts.
  */
-function outboxPage({ user, stats, messages, flash, configured }) {
+function outboxPage({ user, stats, messages, flash, configured, diagnostic, testResult }) {
   const STATUS = {
     sent: { label: 'Dërguar', cls: 'tag-ok' },
     logged: { label: 'Regjistruar (pa SMTP)', cls: 'tag-brand' },
@@ -1198,7 +1198,56 @@ function outboxPage({ user, stats, messages, flash, configured }) {
         : html`<div class="alert alert-info">
             SMTP nuk është konfiguruar, kështu që email-et regjistrohen këtu por nuk dërgohen.
             Vendosni SMTP_HOST, SMTP_USER dhe SMTP_PASS në .env për t’i dërguar vërtet.
+            Udhëzuesi: <code>docs/EMAIL-SETUP.md</code>
           </div>`}
+
+      <div class="card-box">
+        <div class="card-box-head">
+          <div>
+            <h2>Lidhja me serverin e emailit</h2>
+            <div class="sub small muted mt-4">
+              Kontrollohet pa dërguar asnjë mesazh. Fjalëkalimi nuk shfaqet kurrë.
+            </div>
+          </div>
+        </div>
+        <div class="card-box-body">
+          ${diagnostic
+            ? html`<p class="small">
+                ${diagnostic.ok
+                  ? html`<span class="tag tag-ok">Lidhur</span>`
+                  : html`<span class="tag tag-err">Nuk lidhet</span>`}
+                <span class="muted">
+                  ${diagnostic.host ? ` ${diagnostic.host}:${diagnostic.port}` : ''}
+                  ${diagnostic.user ? ` · ${diagnostic.user}` : ''}
+                  ${diagnostic.message ? ` · ${diagnostic.message}` : ''}
+                  ${diagnostic.code ? ` (${diagnostic.code})` : ''}
+                </span>
+              </p>`
+            : html`<p class="muted small">Nuk është kontrolluar ende.</p>`}
+          ${testResult
+            ? html`<p class="small mt-8">
+                Testi: ${testResult.ok
+                  ? html`<span class="tag tag-ok">pranuar</span>`
+                  : html`<span class="tag tag-err">dështoi</span>`}
+                ${testResult.error ? html` <span class="muted">${testResult.error}</span>` : ''}
+                ${testResult.logged ? html` <span class="muted">(u regjistrua, SMTP mungon)</span>` : ''}
+              </p>`
+            : ''}
+          <div class="actions mt-10">
+            <form method="post" action="/admin/email/kontrollo">
+              <input type="hidden" name="_csrf" value="${user.__csrf}">
+              <button class="btn btn-sm btn-ghost" type="submit">Kontrollo lidhjen</button>
+            </form>
+            <form method="post" action="/admin/email/testo">
+              <input type="hidden" name="_csrf" value="${user.__csrf}">
+              <button class="btn btn-sm" type="submit">Dërgo një test</button>
+            </form>
+          </div>
+          <p class="hint mt-10">
+            Testi shkon vetëm në adresën e dyqanit (MAIL_ORDERS_TO), kurrë te një klient.
+          </p>
+        </div>
+      </div>
 
       ${messages.length
         ? html`<div class="stack-14">

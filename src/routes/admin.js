@@ -45,11 +45,53 @@ for (const method of ['get', 'post']) {
 
 /* ---------------------------------------------------------------- flash */
 
+/**
+ * One-shot values ride in short-lived signed cookies — no server state.
+ *
+ * `setOnce`/`takeOnce` are the general form and `setFlash` is the common case
+ * built on them. They are generic because an SMTP diagnostic is not a flash
+ * message: it is an object with a host, a port and an error code, and packing
+ * that into "{type, message}" would have meant inventing a second cookie
+ * format and a second signature to get wrong.
+ */
+function signValue(value) {
+  const payload = Buffer.from(JSON.stringify(value)).toString('base64url');
+  const sig = security.hashToken(`${payload}${req_secret()}`).slice(0, 16);
+  return `${payload}.${sig}`;
+}
+
+function readSigned(raw) {
+  if (!raw) return null;
+  const [payload, sig] = String(raw).split('.');
+  if (!payload || !sig) return null;
+  if (security.hashToken(`${payload}${req_secret()}`).slice(0, 16) !== sig) return null;
+  try {
+    return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function setOnce(req, res, name, value) {
+  res.cookie(`st_${name}`, signValue(value), {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: config.session.secure,
+    maxAge: 60 * 1000,
+    path: '/',
+  });
+}
+
+function takeOnce(req, res, name) {
+  const raw = req.cookies?.[`st_${name}`];
+  if (!raw) return null;
+  res.clearCookie(`st_${name}`, { path: '/' });
+  return readSigned(raw);
+}
+
 /** Flash messages ride in a short-lived signed cookie — no server state. */
 function setFlash(res, type, message) {
-  const payload = Buffer.from(JSON.stringify({ t: type, m: message })).toString('base64url');
-  const sig = security.hashToken(`${payload}${req_secret()}`).slice(0, 16);
-  res.cookie('st_flash', `${payload}.${sig}`, {
+  res.cookie('st_flash', signValue({ t: type, m: message }), {
     httpOnly: true,
     sameSite: 'lax',
     secure: config.session.secure,
@@ -76,18 +118,8 @@ function req_secret() {
 }
 
 function readFlash(req, res) {
-  const raw = req.cookies?.st_flash;
-  if (!raw) return null;
-  res.clearCookie('st_flash', { path: '/' });
-  const [payload, sig] = String(raw).split('.');
-  if (!payload || !sig) return null;
-  if (security.hashToken(`${payload}${req_secret()}`).slice(0, 16) !== sig) return null;
-  try {
-    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    return { type: parsed.t, message: parsed.m };
-  } catch {
-    return null;
-  }
+  const parsed = takeOnce(req, res, 'flash');
+  return parsed ? { type: parsed.t, message: parsed.m } : null;
 }
 
 /* -------------------------------------------------------------- helpers */
@@ -767,10 +799,44 @@ router.post('/porosite/:id/fshi', async (req, res) => {
 
 router.get('/email', (req, res) => {
   const mail = require('../mail');
+  /* The last diagnostic and the last test result are read back from the flash
+     cookie rather than made part of the URL: a mail host's error text belongs
+     to this screen, and a redirect keeps the POST from being replayed on
+     refresh. */
+  const diag = takeOnce(req, 'mailDiag');
+  const testResult = takeOnce(req, 'mailTest');
   renderAdmin(req, res, views.outboxPage, {
     messages: mail.recent(100),
     configured: mail.isConfigured(),
+    diagnostic: diag || null,
+    testResult: testResult || null,
   });
+});
+
+/* Check the connection without sending anything. */
+router.post('/email/kontrollo', async (req, res) => {
+  const mail = require('../mail');
+  let result;
+  try {
+    result = await mail.verify();
+  } catch (error) {
+    result = { ok: false, reason: 'threw', message: String(error.message || error).slice(0, 300) };
+  }
+  setOnce(req, res, 'mailDiag', result);
+  res.redirect(303, '/admin/email');
+});
+
+/* Send one message, to the shop's own inbox only. */
+router.post('/email/testo', async (req, res) => {
+  const mail = require('../mail');
+  let result;
+  try {
+    result = await mail.sendTest(viewUser(req).username);
+  } catch (error) {
+    result = { ok: false, error: String(error.message || error).slice(0, 300) };
+  }
+  setOnce(req, res, 'mailTest', result);
+  res.redirect(303, '/admin/email');
 });
 
 router.get('/mesazhet', (req, res) => {

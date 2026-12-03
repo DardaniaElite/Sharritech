@@ -141,11 +141,27 @@ function createApp() {
     );
   });
 
-  app.get('/favicon.svg', (req, res) => {
-    res.type('image/svg+xml').set('Cache-Control', 'public, max-age=604800').send(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#234fd0"/><text x="32" y="43" font-family="system-ui,sans-serif" font-size="28" font-weight="800" fill="#fff" text-anchor="middle">ST</text></svg>`
-    );
-  });
+  /* The icons are files, not an inline string.
+     This used to answer with a hardcoded blue "ST" block, so public/favicon.svg
+     — the actual brand asset — was never sent and the tab icon could never change
+     with the logo. Serving from disk means one source of truth. */
+  const ICON_TYPES = {
+    'favicon.svg': 'image/svg+xml',
+    'favicon.ico': 'image/x-icon',
+    'apple-touch-icon.png': 'image/png',
+    'icon-192.png': 'image/png',
+    'icon-512.png': 'image/png',
+  };
+  for (const [file, type] of Object.entries(ICON_TYPES)) {
+    app.get(`/${file}`, (req, res) => {
+      res
+        .type(type)
+        .set('Cache-Control', 'public, max-age=604800')
+        .sendFile(path.join(config.root, 'public', file), (error) => {
+          if (error) res.status(404).end();
+        });
+    });
+  }
 
   const publicRoutes = require('./routes/public');
   const adminRoutes = require('./routes/admin');
