@@ -540,120 +540,167 @@
      100 Hz, and repainting a 3x image for each one is what made this stutter.
      The lens and its contents move by transform, which the compositor can do
      without touching layout or paint. */
+  /* ------------------------------------------------------- image zoom
+     Click the photo to fill the frame with it at 2.6x, move to explore, click
+     again or press Escape to leave. The maths and the reasons are inline below;
+     the short version is that a circular magnifier shows a ninth of a product
+     photo at a time, which is not enough to answer "how wide is the shelf". */
   var zoomBox = document.querySelector('[data-gallery-main]');
   var zoomImg = zoomBox && zoomBox.querySelector('[data-gallery-image]');
 
   if (zoomBox && zoomImg) {
-    var ZOOM = 3;              // magnification
-    var lens = document.createElement('div');
-    lens.className = 'zoom-lens';
-    lens.setAttribute('aria-hidden', 'true');
-    lens.hidden = true;
-
-    var pane = document.createElement('div');
-    pane.className = 'zoom-lens-pane';
-    lens.appendChild(pane);
-    zoomBox.appendChild(lens);
-
-    var hint = zoomBox.querySelector('[data-zoom-hint]');
+    /* Click to open, move to explore, click again or Escape to leave.
+       ---- why the maths is fussy ------------------------------------------
+       The photo is `object-fit: contain` inside a padded, square frame, so a
+       landscape fridge leaves white bands above and below and a portrait
+       kettle leaves them left and right. The picture's rendered box is
+       therefore *not* the frame's box, and every offset below is computed
+       against the picture. Using the frame instead is what makes a zoom drift
+       near the edges of a wide product shot.
+       ---- why there is no circle ------------------------------------------
+       A 3x disc shows about a ninth of the photo at a time: you can inspect a
+       hinge but never compare two corners, because you have to drag the disc
+       around to do it. Filling the frame with the enlarged photo is what the
+       large retailers do, and it shows a third of the picture at once. */
+    var ZOOM = 2.6;          // 3x is visibly soft on the 700 px product photos
+    var box = null;          // frame rect
+    var pic = null;          // the picture's rendered rect inside the frame
+    var frame = 0;           // rAF handle
+    var pending = null;      // latest pointer point, not yet painted
     var active = false;
-    var size = 0;          // lens diameter
-    var rect = null;       // cached photo box, remeasured on resize and scroll
-    var pending = null;    // latest pointer position, not yet drawn
-    var frame = 0;         // rAF handle: at most one scheduled at a time
+    var effective = ZOOM;    // the magnification actually used for this photo
 
-    var measure = function () {
-      rect = zoomBox.getBoundingClientRect();
-      size = Math.round(Math.max(120, Math.min(210, rect.width * 0.52)));
-      lens.style.width = size + 'px';
-      lens.style.height = size + 'px';
-      pane.style.width = Math.round(rect.width * ZOOM) + 'px';
-      pane.style.height = Math.round(rect.height * ZOOM) + 'px';
-      pane.style.backgroundImage = 'url("' + zoomImg.src + '")';
-    };
+    var closer = document.createElement('button');
+    closer.type = 'button';
+    closer.className = 'zoom-close';
+    closer.hidden = true;
+    closer.textContent = '✕';
+    closer.setAttribute('aria-label', zoomBox.getAttribute('data-label-close') || 'Close zoom');
+    zoomBox.appendChild(closer);
 
-    var draw = function () {
+    /* Where the picture actually is, as opposed to where the frame is.
+       Recomputed each time because the ratio differs from product to product. */
+    function measure() {
+      box = zoomBox.getBoundingClientRect();
+      var nw = zoomImg.naturalWidth;
+      var nh = zoomImg.naturalHeight;
+      if (!box.width || !box.height || !nw || !nh) return false;
+
+      var pad = active ? 0 : parseFloat(window.getComputedStyle(zoomBox).paddingLeft) || 0;
+      var availW = box.width - pad * 2;
+      var availH = box.height - pad * 2;
+      var fit = Math.min(availW / nw, availH / nh);
+      var w = nw * fit;
+      var h = nh * fit;
+
+      pic = { x: pad + (availW - w) / 2, y: pad + (availH - h) / 2, w: w, h: h };
+
+      /* A panorama fitted to the frame has almost no height to explore: at 2.6x
+         its rendered height can still be smaller than the frame, and the zoom
+         would then show blank bands. The useful magnification is the one that
+         makes the enlarged photo cover the frame on *both* axes, so it is
+         raised to that floor and never beyond ZOOM. A square photo is limited
+         by width and height equally, so ZOOM wins and nothing changes for the
+         photographs this shop actually has. */
+      var cover = Math.max(
+        box.width / pic.w,
+        box.height / pic.h
+      );
+      effective = Math.min(Math.max(ZOOM, cover), Math.max(ZOOM, 8));
+      zoomImg.style.setProperty('--zoom-scale', effective.toFixed(3));
+      return true;
+    }
+
+    function draw() {
       frame = 0;
-      if (!active || !pending || !rect) return;
+      if (!active || !pic || !pending) return;
 
-      // Keep the glass inside the photo so it never shows empty space.
-      var x = Math.min(Math.max(pending.x - rect.left, size / 2), rect.width - size / 2);
-      var y = Math.min(Math.max(pending.y - rect.top, size / 2), rect.height - size / 2);
+      /* Pointer position in the picture's own rendered pixels. */
+      var px = pending.x - box.left - pic.x;
+      var py = pending.y - box.top - pic.y;
 
-      lens.style.transform = 'translate3d(' + (x - size / 2) + 'px,' + (y - size / 2) + 'px,0)';
+      /* Visible window is box.width / effective of rendered pixels wide. Keep
+         it inside the picture, so the edges show edge rather than blank. */
+      var vw = box.width / effective;
+      var vh = box.height / effective;
+      var left = Math.min(Math.max(px - vw / 2, 0), Math.max(0, pic.w - vw));
+      var top = Math.min(Math.max(py - vh / 2, 0), Math.max(0, pic.h - vh));
 
-      // The point under the pointer has to land in the middle of the glass.
-      var px = (x / rect.width) * rect.width * ZOOM - size / 2;
-      var py = (y / rect.height) * rect.height * ZOOM - size / 2;
-      var maxX = rect.width * ZOOM - size;
-      var maxY = rect.height * ZOOM - size;
-      pane.style.transform =
-        'translate3d(' + -Math.min(Math.max(px, 0), maxX) + 'px,' +
-        -Math.min(Math.max(py, 0), maxY) + 'px,0)';
-    };
+      /* The image is scaled about its top-left corner, so bringing the wanted
+         point into view is one translation. */
+      zoomImg.style.setProperty('--ox', (-(pic.x + left) * effective) + 'px');
+      zoomImg.style.setProperty('--oy', (-(pic.y + top) * effective) + 'px');
+    }
 
-    var schedule = function () {
+    function schedule() {
       if (frame || !active || !pending) return;
       frame = window.requestAnimationFrame(draw);
-    };
+    }
 
-    var setHint = function () {
-      if (!hint) return;
-      hint.textContent = hint.getAttribute(active ? 'data-label-unlock' : 'data-label-zoom');
-    };
-
-    var enter = function (x, y) {
-      measure();
+    function enter(x, y) {
+      if (!measure()) return;
       active = true;
-      pending = { x: x, y: y };
-      lens.hidden = false;
+      /* The padding disappears on entering, so the frame has to be measured
+         again against its new box or the first paint sits a few pixels out. */
       zoomBox.setAttribute('data-zoom', 'on');
+      if (!measure()) return exit();
+      zoomBox.appendChild(closer);
+      pending = { x: x, y: y };
+      closer.hidden = false;
+      /* The aria-label becomes a sentence a screen reader can act on, and the
+         keyboard hint changes with it: "Zmadho" is a lie once you are zoomed. */
+      zoomBox.setAttribute('aria-label', zoomBox.getAttribute('data-label-zoomed') || '');
       setHint();
-      draw();                    // first paint is immediate, not a frame late
-    };
+      draw();
+    }
 
-    var exit = function () {
+    function exit() {
       active = false;
       pending = null;
-      lens.hidden = true;
-      zoomBox.removeAttribute('data-zoom');
-      setHint();
       if (frame) {
         window.cancelAnimationFrame(frame);
         frame = 0;
       }
-    };
+      closer.hidden = true;
+      zoomBox.removeAttribute('data-zoom');
+      zoomBox.removeAttribute('aria-label');
+      zoomImg.style.removeProperty('--ox');
+      zoomImg.style.removeProperty('--oy');
+      setHint();
+    }
 
-    /* Pointer moves do one of two very different things depending on mode.
-       Idle: nothing at all. Zoomed: queue a position and let rAF decide when to
-       spend it, so a burst of events collapses into one draw. */
+    var hint = zoomBox.querySelector('[data-zoom-hint]');
+    function setHint() {
+      if (!hint) return;
+      var on = active ? 'data-label-unlock' : 'data-label-zoom';
+      hint.textContent = hint.getAttribute(on) || hint.textContent;
+    }
+
     zoomBox.addEventListener('pointermove', function (event) {
       if (!active) return;
       pending = { x: event.clientX, y: event.clientY };
       schedule();
     }, { passive: true });
 
-    /* On a phone a drag is the pan gesture, so the page must not scroll under
-       it. touch-action handles that natively; preventing the event would need a
-       blocking listener, which is exactly the cost we are avoiding. */
-
-    // A drag across the glass ends in a click on some browsers; that should not
-    // be mistaken for "tap again to close".
-    var touchStart = null;
+    /* On touch, a drag is the pan gesture, so the page must not scroll under
+       it (touch-action handles this natively) and a drag must not be read as a
+       tap that closes the view. */
+    var down = null;
     var dragged = false;
     zoomBox.addEventListener('pointerdown', function (event) {
-      touchStart = { x: event.clientX, y: event.clientY, touch: event.pointerType === 'touch' };
+      down = { x: event.clientX, y: event.clientY };
       dragged = false;
     }, { passive: true });
+
     zoomBox.addEventListener('pointermove', function (event) {
-      if (!touchStart || !touchStart.touch || !active) return;
-      if (Math.abs(event.clientX - touchStart.x) > 12 || Math.abs(event.clientY - touchStart.y) > 12) {
+      if (!down || !active) return;
+      if (Math.abs(event.clientX - down.x) > 10 || Math.abs(event.clientY - down.y) > 10) {
         dragged = true;
       }
     }, { passive: true });
 
     zoomBox.addEventListener('click', function (event) {
-      // The arrows and thumbnails are controls, not a zoom surface.
+      // arrows, thumbnails and the close button are controls, not the photo
       if (event.target.closest && event.target.closest('button, a')) return;
       if (event.target !== zoomImg && event.target !== zoomBox) return;
 
@@ -667,24 +714,29 @@
       enter(event.clientX, event.clientY);
     });
 
-    // Zoom is a real mode, so it has to be reachable without a pointer at all.
+    closer.addEventListener('click', function (event) {
+      event.preventDefault();
+      exit();
+    });
+
+    // A mode needs a way out that does not need a pointer.
+    document.addEventListener('keydown', function (event) {
+      if (active && event.key === 'Escape') exit();
+    });
+
+    // Zoom is a mode, so it has to be reachable from the keyboard too.
     zoomImg.setAttribute('tabindex', '0');
     zoomImg.setAttribute('role', 'button');
-    setHint();
 
     zoomImg.addEventListener('keydown', function (event) {
       if (event.key !== 'Enter' && event.key !== ' ') return;
       event.preventDefault();
-      if (active) {
-        exit();
-        return;
-      }
-      measure();
-      enter(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      if (active) return exit();
+      if (!measure()) return;
+      enter(box.left + box.width / 2, box.top + box.height / 2);
     });
 
-    // Leaving the photo keeps the zoom on, but the cached box is stale after a
-    // scroll or resize, so re-measure when either happens while zoomed.
+    // The cached frame is stale after a scroll, a resize or a rotation.
     var refresh = function () {
       if (!active) return;
       measure();
@@ -692,7 +744,144 @@
     };
     window.addEventListener('resize', refresh, { passive: true });
     window.addEventListener('scroll', refresh, { passive: true });
+
+    /* A trackpad pinch arrives as ctrl+wheel over the photo, and browsers use
+       that to zoom the whole page. While zoomed, that gesture belongs to the
+       photo. */
+    zoomBox.addEventListener('wheel', function (event) {
+      if (!active || !event.ctrlKey) return;
+      event.preventDefault();
+    }, { passive: false });
   }
+
+  /* --------------------------------------------------------- product spin
+     A turntable, for products that have real frames.
+
+     The frames are one horizontal strip and the viewer translates it by whole
+     frame widths. Nothing is drawn per frame and no image is swapped, so a drag
+     costs one transform and the browser keeps every frame decoded.
+
+     Three rules, because a spin that ignores them is worse than none:
+
+       - it only exists when the markup does. The server renders the strip only
+         for a product with eight or more frames, so a two-photo product never
+         pretends to rotate.
+       - dragging is one gesture: pointer down captures, moving scrubs, letting
+         go settles on a frame. A drag on a phone must not also scroll the page,
+         so touch-action is pan-y in the stylesheet: vertical still scrolls,
+         horizontal belongs to the spin.
+       - reduced motion means no automatic rotation. The frames are still
+         scrubbable, because that is the visitor's own movement, not motion the
+         page started. */
+  document.querySelectorAll('[data-spin]').forEach(function (spin) {
+    var strip = spin.querySelector('[data-spin-strip]');
+    var toggle = spin.querySelector('[data-spin-toggle]');
+    if (!strip) return;
+
+    var frames = strip.children.length;
+    if (frames < 2) return;
+
+    var index = 0;
+    var dragging = false;
+    var startX = 0;
+    var startIndex = 0;
+    var timer = null;
+
+    function paint() {
+      /* Whole frames only: a fractional offset would sample between two
+         photographs and show a smear, which is a lie about the product. */
+      strip.style.transform = 'translate3d(' + (-index * 100) + '%, 0, 0)';
+      spin.setAttribute('data-frame', String(index));
+    }
+
+    function step(delta) {
+      index = (index + delta + frames) % frames;
+      paint();
+    }
+
+    function stop() {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      if (toggle) {
+        toggle.setAttribute('aria-pressed', 'false');
+        toggle.textContent = toggle.getAttribute('data-label-play') || toggle.textContent;
+      }
+    }
+
+    /* Automatic rotation is motion the page starts, so it respects the
+       preference. Scrubbing by hand does not: that is the visitor moving. */
+    var stillMotion = window.matchMedia
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function start() {
+      if (timer || stillMotion) return;
+      timer = setInterval(function () { step(1); }, 110);
+      if (toggle) {
+        if (!toggle.getAttribute('data-label-play')) {
+          toggle.setAttribute('data-label-play', toggle.textContent);
+        }
+        toggle.setAttribute('aria-pressed', 'true');
+        toggle.textContent = toggle.getAttribute('data-label-stop') || toggle.textContent;
+      }
+    }
+
+    /* The two labels come from the page, so the button speaks the visitor's
+       language without a translation table in the client. */
+    if (toggle) {
+      toggle.setAttribute('data-label-play', toggle.textContent);
+      toggle.setAttribute('data-label-stop', toggle.getAttribute('data-stop') || toggle.textContent);
+      toggle.addEventListener('click', function (event) {
+        event.preventDefault();
+        if (timer) stop();
+        else start();
+      });
+    }
+
+    spin.addEventListener('pointerdown', function (event) {
+      if (event.button !== undefined && event.button !== 0) return;
+      stop();
+      dragging = true;
+      startX = event.clientX;
+      startIndex = index;
+      spin.setAttribute('data-dragging', '1');
+      if (spin.setPointerCapture) {
+        try { spin.setPointerCapture(event.pointerId); } catch (e) { /* not fatal */ }
+      }
+    });
+
+    spin.addEventListener('pointermove', function (event) {
+      if (!dragging) return;
+      var width = spin.clientWidth || 1;
+      /* A tenth of the frame per pixel-ish feels right on both a phone and a
+         desktop; the modulo keeps it circular in either direction. */
+      var moved = Math.round(((event.clientX - startX) / width) * frames);
+      if (!moved) return;
+      var next = ((startIndex + moved) % frames + frames) % frames;
+      if (next !== index) {
+        index = next;
+        paint();
+      }
+    });
+
+    function release() {
+      if (!dragging) return;
+      dragging = false;
+      spin.removeAttribute('data-dragging');
+    }
+    spin.addEventListener('pointerup', release);
+    spin.addEventListener('pointercancel', release);
+    spin.addEventListener('lostpointercapture', release);
+
+    /* Keyboard: the same affordance for someone not using a pointer. */
+    spin.addEventListener('keydown', function (event) {
+      if (event.key === 'ArrowRight') { stop(); step(1); event.preventDefault(); }
+      else if (event.key === 'ArrowLeft') { stop(); step(-1); event.preventDefault(); }
+    });
+
+    paint();
+  });
 
   /* ------------------------------------------------- auto-submit selects */
   document.querySelectorAll('[data-autosubmit]').forEach(function (select) {
@@ -818,7 +1007,7 @@
         : 'Kërkesë nga faqja e SharriTech';
 
       window.location.href =
-        'mailto:info@sharritech.com?subject=' +
+        'mailto:sharritech@outlook.com?subject=' +
         encodeURIComponent(subject) +
         '&body=' +
         encodeURIComponent(body);
@@ -840,7 +1029,7 @@
         var field = form.querySelector('[name="' + name + '"]');
         return field ? String(field.value || '').trim() : '';
       };
-      var email = form.getAttribute('data-shop-email') || 'info@sharritech.com';
+      var email = form.getAttribute('data-shop-email') || 'sharritech@outlook.com';
       var lang = document.documentElement.lang;
 
       var lines = [];

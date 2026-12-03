@@ -71,7 +71,7 @@ function emptyStore() {
       tagline: 'Elektronikë & Pajisje Shtëpiake',
       phone: '+383 XX XXX XXX',
       whatsapp: '',
-      email: 'info@sharritech.com',
+      email: 'sharritech@outlook.com',
       address: 'Rr. Shembull 1, Prishtinë, Kosovë',
       hours: 'Hën–Sht: 09:00–20:00',
       instagram: '',
@@ -99,6 +99,9 @@ function emptyStore() {
     orders: [],
     devices: [],
     challenges: [],
+    /* Courier duty shifts and requests to join the staff. */
+    shifts: [],
+    staffRequests: [],
     /* Password reset tokens, stored hashed. */
     resets: [],
     /* Every email the shop sent or would have sent, so "did they get it?" has an

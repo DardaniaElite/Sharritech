@@ -169,7 +169,10 @@ describe('static export: enquiry form', () => {
        order had gone nowhere. */
     for (const locale of ['sq', 'en', 'de']) {
       assert.notEqual(checkoutNotice(locale), staticNotice(locale));
-      assert.match(checkoutNotice(locale), /sharritech\.com/);
+      /* The shop's address, not a domain: it moved from the Hostinger mailbox to
+         the Outlook one, and this test is about the notice carrying a way to
+         reach the shop, not about which mailbox that is. */
+      assert.match(checkoutNotice(locale), /[\w.+-]+@[\w-]+\.[a-z.]+/);
     }
   });
 
@@ -177,7 +180,7 @@ describe('static export: enquiry form', () => {
     for (const locale of ['sq', 'en', 'de']) {
       const notice = staticNotice(locale);
       assert.ok(notice.length > 40, `${locale} notice is too short to be useful`);
-      assert.match(notice, /sharritech\.com/, `${locale} notice gives no fallback address`);
+      assert.match(notice, /[\w.+-]+@[\w-]+\.[a-z.]+/, `${locale} notice gives no fallback address`);
     }
   });
 

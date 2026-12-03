@@ -61,7 +61,41 @@ function isConfigured() {
 function fromAddress() {
   if (config.mail.from) return config.mail.from;
   if (config.mail.user) return config.mail.user;
-  return 'no-reply@sharritech.com';
+  return 'SharriTech <sharritech@outlook.com>';
+}
+
+/**
+ * The identity a receiving server is meant to see.
+ *
+ * Microsoft, Gmail and most large providers refuse to send as an address they
+ * do not own for that account: the From header is rewritten to the signed-in
+ * address, or the message is rejected outright. So when the mailbox is one of
+ * those, the From has to be the mailbox itself. Sending "SharriTech
+ * <info@sharri.tech>" through an @outlook.com login is the classic way to get
+ * mail silently rewritten and marked as spam.
+ *
+ * The shop's own domain is therefore only used when the sender actually is on
+ * it. This is a warning rather than a rewrite: the values in .env remain the
+ * source of truth, and a shop that has properly authorised a sending domain
+ * with its provider should not be second-guessed.
+ */
+function fromWarning() {
+  const from = String(config.mail.from || '');
+  const user = String(config.mail.user || '');
+  if (!from || !user) return '';
+  const fromDomain = (from.match(/@([^>\s]+)/) || [])[1] || '';
+  const userDomain = (user.match(/@([^>\s]+)/) || [])[1] || '';
+  if (!fromDomain || !userDomain || fromDomain === userDomain) return '';
+
+  const big = /(^|\.)(outlook|hotmail|live|office365|gmail|googlemail|yahoo)\.[a-z.]+$/i;
+  if (big.test(userDomain)) {
+    return (
+      `MAIL_FROM is ${fromDomain} but SMTP_USER is ${userDomain}. ` +
+      'This provider will rewrite the From address to the mailbox or reject the message; ' +
+      `set MAIL_FROM=SharriTech <${config.mail.user}> instead.`
+    );
+  }
+  return '';
 }
 
 /**
@@ -242,6 +276,7 @@ async function sendTest(actor) {
 }
 
 module.exports = {
+  fromWarning,
   send,
   sendLater,
   isConfigured,

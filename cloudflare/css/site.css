@@ -924,39 +924,57 @@ p { text-wrap: pretty; }
   border: 0;
 }
 
-/* -------------------------------------------------------------- zoom lens
-   Hover changes the cursor only; the magnifier icon is the whole affordance.
-   The lens itself exists only after a click, so an idle product grid costs
-   nothing but a CSS rule. */
+/* ------------------------------------------------------------ image zoom
+   The photo goes full-bleed inside its own frame and is magnified about the
+   pointer. No circular magnifier: at the sizes this gallery renders, a 3x disc
+   is a peephole — you can inspect a hinge but never compare two corners
+   without dragging the disc around. Filling the frame with the detail is what
+   the large electronics retailers do and what actually answers "what does
+   this look like up close".
+
+   Two states, one mode:
+     - idle       the photo sits at 1x, the cursor is a magnifier
+     - zoomed     the photo is translated and scaled about its top-left corner;
+                  moving the pointer pans; Escape, the close button, or a
+                  second click leaves.
+   The frame keeps `overflow: hidden` and the image is moved with a transform,
+   so panning never touches layout. */
 .gallery-main img { cursor: zoom-in; }
-/* While zoomed the cursor is the thing you pan with, so it must stay visible
-   and look like a handle rather than a magnifier. */
 .gallery-main[data-zoom='on'] img,
-.gallery-main[data-zoom='on'] { cursor: move; }
+.gallery-main[data-zoom='on'] { cursor: crosshair; }
 
-.zoom-lens {
-  position: absolute; top: 0; left: 0;
-  overflow: hidden;
-  border-radius: 50%;
-  border: 2px solid #fff;
-  box-shadow: 0 10px 30px rgb(15 23 42 / 28%), 0 0 0 1px rgb(15 23 42 / 10%);
+/* Full-bleed while zoomed: the letterbox padding from the idle state would
+   clip the enlarged photo at its own edges and read as a bug. */
+.gallery-main[data-zoom='on'] {
+  touch-action: none;               /* a drag pans the photo, not the page */
+  padding: 0;
   background: #fff;
-  pointer-events: none;   /* the cursor stays over the photo, not the lens */
-  z-index: 3;
-  will-change: transform; /* it moves on every frame while panning */
 }
-
-/* The pane is the photo at 3x. Moving it with transform keeps the work on the
-   compositor: no layout, no repaint of a large image per pointer event. */
-.zoom-lens-pane {
-  position: absolute; top: 0; left: 0;
-  background-repeat: no-repeat;
-  background-size: 100% 100%;
+.gallery-main[data-zoom='on'] img {
+  transition: none;                 /* panning must be 1:1, not animated */
+  mix-blend-mode: normal;           /* multiply turns to mud at 3x on white */
+  /* The transform origin is the top-left corner so the JavaScript can place
+     the visible sub-rectangle with two plain pixel offsets, which is easier to
+     get right than juggling percentages that change with the pan. */
+  transform-origin: 0 0;
+  transform: translate(var(--ox, 0px), var(--oy, 0px)) scale(var(--zoom-scale, 3));
   will-change: transform;
 }
 
-/* Panning the glass is a drag on a phone, so the page must not scroll instead. */
-.gallery-main[data-zoom='on'] { touch-action: none; }
+/* A zoomed photo is a mode, so it says so and offers the way out. */
+.zoom-close {
+  position: absolute; top: 10px; right: 10px;
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 94%);
+  color: var(--ink-700); font: inherit; font-size: 0.72rem; font-weight: 600;
+  cursor: pointer;
+  z-index: 4;
+}
+.zoom-close:hover { background: #fff; border-color: var(--ink-300); }
+.zoom-close[hidden] { display: none; }
 
 .zoom-hint {
   position: absolute; right: 12px; bottom: 12px;
@@ -969,9 +987,11 @@ p { text-wrap: pretty; }
   z-index: 2;
   transition: opacity var(--dur) var(--ease);
 }
+/* The hint says what the next click does, so it changes with the mode. */
 .gallery-main[data-zoom='on'] .zoom-hint {
   background: var(--brand-500); border-color: var(--brand-500); color: #fff;
 }
+.gallery-main[data-zoom='on'] .zoom-hint { display: none; }
 
 /* Photo navigation. The buttons sit over the photo, so they get a solid
    backdrop: a bare icon on a white product shot disappears. */
@@ -2265,3 +2285,316 @@ table.data .row-actions { display: flex; gap: 6px; justify-content: flex-end; }
 }
 .email-suggest input { flex: 1; min-width: 0; }
 .email-suggest .btn { white-space: nowrap; }
+
+/* --------------------------------------------------------------- duty page
+   The worker's screen. Deliberately plain: big targets, one column, and a
+   status line that says whether the phone is giving a position, because a
+   button that silently does nothing is the worst possible failure mode when
+   someone is standing on a doorstep with a fridge. */
+
+.courier-brand { display: flex; align-items: center; gap: 8px; }
+.courier-brand .mark { display: block; }
+.courier-brand b { font-size: 1rem; letter-spacing: -0.01em; }
+.courier-head .tag { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.courier-head .tag-ok { background: #14361f; color: #7ee2a1; }
+
+.courier-foot {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 0 18px 40px;
+  color: var(--ink-500);
+}
+.courier-foot .tiny { line-height: 1.6; margin: 0; }
+
+.duty-start { padding: 10px 0 4px; }
+.duty-start .btn-block { margin-top: 16px; }
+.duty-rules {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.duty-rules li {
+  position: relative;
+  padding-left: 22px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--ink-500);
+}
+.duty-rules li::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0.55em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand-500);
+}
+
+/* The clock: three numbers and a way out. */
+.duty-clock {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  margin-bottom: 12px;
+}
+.duty-clock-label {
+  display: block;
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-400);
+}
+.duty-clock-time {
+  display: block;
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-900);
+}
+.duty-clock form { margin: 0; }
+
+/* The status line is the honesty of the page: it says what the phone is doing. */
+.duty-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  font-size: 0.78rem;
+  color: var(--ink-500);
+}
+.duty-status .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-300);
+  flex: 0 0 8px;
+}
+.duty-status .dot[data-state='ok'] { background: #15803d; }
+.duty-status .dot[data-state='bad'] { background: #b91c1c; }
+.duty-status .dot[data-state='busy'] { background: var(--brand-500); animation: duty-pulse 1.2s ease-in-out infinite; }
+@keyframes duty-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .duty-status .dot[data-state='busy'] { animation: none; }
+}
+
+.duty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+}
+.duty-actions .btn { gap: 6px; }
+.duty-actions .btn:not(.btn-ghost) { margin-left: auto; }
+
+.duty-stops { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.duty-stops li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  font-size: 0.82rem;
+}
+.duty-stops li b { font-variant-numeric: tabular-nums; color: var(--ink-900); }
+.duty-stops li form { margin: 0 0 0 auto; }
+
+.duty-proof {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+}
+
+.duty-summary { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+.duty-summary th,
+.duty-summary td { text-align: left; padding: 9px 4px; border-bottom: 1px solid var(--line); }
+.duty-summary th { font-weight: 600; color: var(--ink-500); width: 55%; }
+.duty-summary td { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 520px) {
+  .duty-clock { grid-template-columns: repeat(2, 1fr); }
+  .duty-clock form { grid-column: 1 / -1; }
+  .duty-clock form .btn { width: 100%; }
+  .duty-actions .btn:not(.btn-ghost) { margin-left: 0; width: 100%; justify-content: center; }
+}
+
+/* ------------------------------------------------------- admin: shifts
+   A row of plain numbers, not the dashboard's icon cards: these are compared
+   across shifts, so they should be the same size and in the same order every
+   time. */
+.stat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 26px;
+  padding: 10px 0;
+}
+.stat-row .stat { flex: 0 0 auto; }
+.stat-row .stat b { font-size: 1.15rem; }
+.stat-row .stat span { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; }
+
+.duty-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+.duty-table th,
+.duty-table td { text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); }
+.duty-table th { font-weight: 600; color: var(--ink-500); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.duty-table td.mono { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Delivery proof. The photo is the evidence, so it gets a real size; the
+   caption carries the time and the coordinates, which is what makes it a
+   record rather than a picture. */
+.proof-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; }
+.proof {
+  margin: 0;
+  width: 168px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  background: var(--surface);
+}
+.proof img { display: block; width: 100%; height: 140px; object-fit: cover; }
+.proof figcaption {
+  padding: 8px 10px;
+  font-size: 0.7rem;
+  line-height: 1.45;
+  color: var(--ink-600);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------- admin: provider sign-in
+   A rule with the word "ose" in it, because two ways in that look like one
+   long form is how people end up typing a password into a Google button. */
+.login-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 14px;
+  color: var(--ink-400);
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.login-or::before,
+.login-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.login-google { gap: 9px; justify-content: center; }
+.login-google svg { flex: 0 0 18px; }
+
+/* ── Staff access requests (Admin → Turne) ─────────────────────────────────
+   A request is a person, not a row: a name, how to reach them, what they asked
+   for, and two buttons. Stacking it beats a table with six narrow columns on a
+   phone, which is where the owner will read it. */
+.request-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.request-row:first-child { border-top: 0; padding-top: 0; }
+.request-row:last-child { padding-bottom: 0; }
+.request-row .actions { display: flex; gap: 8px; flex: 0 0 auto; }
+.request-row .actions form { margin: 0; }
+.request-row .tag { margin-left: 8px; }
+.request-row p { max-width: 52ch; }
+
+@media (max-width: 640px) {
+  .request-row { flex-direction: column; gap: 10px; }
+  .request-row .actions { width: 100%; }
+  .request-row .actions form { flex: 1 1 0; }
+  .request-row .actions .btn { width: 100%; }
+}
+
+/* ── Product spin (360°) ──────────────────────────────────────────────────
+   Shown only when a product has real turntable frames. The frames are a
+   horizontal strip of squares; the viewer translates the strip by whole frame
+   widths, so a drag costs one transform and no layout. */
+.spin {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+}
+
+.spin[data-dragging='1'] { cursor: grabbing; }
+.spin-frame {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+/* The frames live side by side; only the first slot is in view. */
+.spin-strip {
+  grid-area: 1 / 1;
+  display: flex;
+  width: 100%;
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+}
+
+.spin-strip img { flex: 0 0 100%; width: 100%; height: auto; }
+
+.spin-btn {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 92%);
+  color: var(--ink);
+  font: 500 0.78rem/1 var(--font);
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+
+.spin-btn[aria-pressed='true'] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.spin-hint {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  z-index: 2;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgb(17 24 39 / 78%);
+  color: #fff;
+  font: 500 0.72rem/1 var(--font);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.spin:hover .spin-hint,
+.spin[data-dragging='1'] .spin-hint { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .spin { cursor: default; }
+  .spin-hint { transition: none; }
+}

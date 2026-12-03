@@ -3,7 +3,7 @@
 /**
  * Remove the white canvas from catalogue photos.
  *
- * Run with: node scripts/cutout-photos.js [--dry]
+ * Run with: node scripts/cutout-photos.js [--dry] [--redo | --undo]
  *
  * Every photo is a square white canvas with the item centred. On a white page
  * that reads as nothing, but as soon as a photo sits on a tinted card, a
@@ -68,10 +68,33 @@ async function writeFiles(buffer, baseName) {
 
 async function main() {
   const dry = process.argv.includes('--dry');
+  const redo = process.argv.includes('--redo');
+  const undo = process.argv.includes('--undo');
   const products = store.listProducts({ perPage: 500 }).items;
 
   const manifest = readManifest();
   const done = new Map(manifest.entries.map((entry) => [entry.id, entry]));
+
+  /* --undo: point every product back at the photo it had before, and forget the
+     entry. This is the promise the manifest made; until now it was only a
+     comment. */
+  if (undo) {
+    let restored = 0;
+    for (const entry of manifest.entries) {
+      if (!entry.from) continue;
+      if (!dry) {
+        await store.updateProduct(entry.id, { images: [entry.from] });
+      }
+      restored += 1;
+    }
+    if (!dry) {
+      manifest.undoAt = new Date().toISOString();
+      manifest.entries = [];
+      writeManifest(manifest);
+    }
+    console.log(`${dry ? 'Would restore' : 'Restored'} ${restored} photo(s) to their originals.`);
+    return;
+  }
 
   const stats = { cut: 0, white: 0, eats: 0, other: 0, already: 0, failed: 0 };
   const changed = [];
@@ -81,13 +104,17 @@ async function main() {
     if (!current) continue;
 
     /* Already processed in an earlier run: leave it alone so a second run is
-       not a second cutout of an already transparent photo. */
-    if (done.has(product.id)) {
+       not a second cutout of an already transparent photo — unless --redo,
+       which is for regenerating with fixed code. A redo starts from the
+       recorded source, never from the previous cutout. */
+    const previous = done.get(product.id);
+    if (previous && !redo) {
       stats.already += 1;
       continue;
     }
 
-    const file = path.join(config.uploadDir, path.basename(current));
+    const sourceName = previous && redo ? previous.from : current;
+    const file = path.join(config.uploadDir, path.basename(sourceName));
     if (!fs.existsSync(file)) continue;
 
     let source;
@@ -113,19 +140,24 @@ async function main() {
     }
 
     try {
-      const written = await writeFiles(result.buffer, path.basename(current).replace(/\.[a-z0-9]+$/i, ''));
+      const written = await writeFiles(result.buffer, path.basename(sourceName).replace(/\.[a-z0-9]+$/i, ''));
       await store.updateProduct(product.id, {
         images: [written.path, ...(product.images || []).slice(1)],
       });
-      manifest.entries.push({
+      /* Replace the entry on a redo: the same product must not appear twice,
+         or --undo would restore the wrong source. */
+      const entry = {
         id: product.id,
         name: product.name,
-        from: current,
+        from: sourceName,
         to: written.path,
         width: written.width,
         at: new Date().toISOString(),
-      });
-      done.set(product.id, true);
+      };
+      const at = manifest.entries.findIndex((x) => x.id === product.id);
+      if (at > -1) manifest.entries[at] = entry;
+      else manifest.entries.push(entry);
+      done.set(product.id, entry);
       stats.cut += 1;
       changed.push(`${product.name.slice(0, 44)}  ${current} -> ${written.path}`);
     } catch (err) {

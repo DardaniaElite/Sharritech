@@ -328,10 +328,10 @@ describe('photo quality and zoom', () => {
   });
 
   test('hovering changes the cursor but does not zoom', () => {
-    /* The whole point: the lens must not appear until the visitor clicks.
-       Hover that paints a lens is the behaviour this was reported for. */
+    /* The whole point: nothing is magnified until the visitor clicks. Hover
+       that paints a lens is the behaviour this was reported for. */
     const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
-    const zoom = js.slice(js.indexOf('zoom lens'), js.indexOf('auto-submit selects'));
+    const zoom = js.slice(js.indexOf('image zoom'), js.indexOf('auto-submit selects'));
     const move = zoom.slice(zoom.indexOf("addEventListener('pointermove'"), zoom.indexOf('pointerdown'));
     assert.match(move, /if \(!active\) return;/, 'pointermove does work while not zoomed');
     const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'site.css'), 'utf8');
@@ -342,30 +342,48 @@ describe('photo quality and zoom', () => {
     /* A mouse reports at 500 Hz and up; drawing per event is what made this
        stutter. One rAF in flight at a time is the fix, so it must be pinned. */
     const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
-    const zoom = js.slice(js.indexOf('zoom lens'), js.indexOf('auto-submit selects'));
+    const zoom = js.slice(js.indexOf('image zoom'), js.indexOf('auto-submit selects'));
     assert.match(zoom, /requestAnimationFrame/, 'no frame scheduling');
     assert.match(zoom, /if \(frame \|\| !active \|\| !pending\) return;/, 'more than one frame can be queued');
     assert.match(zoom, /\{ passive: true \}/, 'listeners block scrolling');
   });
 
-  test('the lens pans by transform, not by relayout', () => {
+  test('the photo is panned by transform, not by relayout', () => {
+    /* The photo is a real <img> at 1x and a translated, scaled copy while
+       zoomed. Moving it with --ox/--oy keeps the work on the compositor; doing
+       it with background-position or width/height relayouts 700 px of image on
+       every pointer event. */
     const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
-    const zoom = js.slice(js.indexOf('zoom lens'), js.indexOf('auto-submit selects'));
-    assert.match(zoom, /translate3d/, 'the lens moves without a compositor hint');
-    assert.doesNotMatch(zoom, /glass\.style\.backgroundPosition/, 'still repositioning by background');
+    const zoom = js.slice(js.indexOf('image zoom'), js.indexOf('auto-submit selects'));
+    assert.match(zoom, /setProperty\('--ox'/, 'no compositor hint for the horizontal pan');
+    assert.match(zoom, /setProperty\('--oy'/, 'no compositor hint for the vertical pan');
+    assert.doesNotMatch(zoom, /backgroundPosition/, 'still repositioning by background');
+    const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'site.css'), 'utf8');
+    assert.match(css, /translate\(var\(--ox/, 'the stylesheet does not consume the pan offsets');
   });
 
-  test('the zoom lens magnifies and toggles, per the interaction spec', () => {
+  test('the zoom is a mode with a keyboard route and a way out', () => {
     const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
-    const zoom = js.slice(js.indexOf('zoom lens'), js.indexOf('auto-submit selects'));
-    assert.match(zoom, /var ZOOM = \d+/, 'no magnification factor');
+    const zoom = js.slice(js.indexOf('image zoom'), js.indexOf('auto-submit selects'));
+    assert.match(zoom, /var ZOOM = [\d.]+/, 'no magnification factor');
     assert.match(zoom, /data-zoom', 'on'/, 'no zoom-on state');
     assert.match(zoom, /keydown/, 'no keyboard route to the same thing');
+    assert.match(zoom, /Escape/, 'no way out without a pointer');
   });
 
-  test('the card tilt stands down while the lens is in use', () => {
+  test('the old circular magnifier is gone', () => {
+    /* The disc showed a ninth of the photo at a time: a peephole, not a zoom.
+       The replacement fills the frame, and this test stops the disc coming
+       back by refactor. */
+    const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'site.css'), 'utf8');
+    const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
+    assert.doesNotMatch(css, /\.zoom-lens\b/, 'the circular lens is back in the stylesheet');
+    assert.doesNotMatch(js, /zoom-lens-pane/, 'the circular lens is back in the script');
+  });
+
+  test('the card tilt stands down while the zoom is in use', () => {
     /* Two features reading the same pointer gesture at once made the photo
-       warp under the glass. */
+       warp under the magnifier. */
     const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
     assert.match(js, /if \(media\.hasAttribute\('data-zoom'\)\) return;/, 'the tilt runs during zoom');
   });

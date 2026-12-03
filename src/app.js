@@ -165,7 +165,7 @@ function createApp() {
 
   const publicRoutes = require('./routes/public');
   const adminRoutes = require('./routes/admin');
-  const courierRoutes = require('./routes/courier');
+  const dutyRoutes = require('./routes/duty');
   const accountRoutes = require('./routes/account');
 
   /* A courier signs into the same door but belongs at /dorezimi. Sending them
@@ -181,9 +181,15 @@ function createApp() {
     adminRoutes
   );
 
-  /* The courier's screen is a staff surface, so it sits behind the staff login
-     and a role check — but it is not the admin panel: a courier can see today's
-     deliveries and press one button. */
+  /* The duty screen is a staff surface, so it sits behind the staff login and a
+     role check — but it is not the admin panel. It shows the orders going out,
+     the worker's own shift, and the buttons that record a stop, a pickup and a
+     delivery with a photo. It cannot read prices, products, users or settings. */
+  /* The two duty routes that must work before a session exists: asking for an
+     account, and being sent to the right sign-in door. Mounted first so the
+     guard below never sees them. */
+  app.use('/dorezimi', dutyRoutes.open);
+
   app.use(
     '/dorezimi',
     requireAuth(),
@@ -191,7 +197,7 @@ function createApp() {
       if (req.user && (req.user.role === 'courier' || req.user.role === 'admin')) return next();
       return res.status(403).type('text').send('Nuk keni leje për këtë faqe.');
     },
-    courierRoutes
+    dutyRoutes
   );
 
   app.use(publicRoutes);

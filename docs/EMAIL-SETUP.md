@@ -19,14 +19,14 @@ Cloudflare Pages / your server host has an **Environment variables** screen.
 Add the six values below there, once. Nothing is stored in Git, nothing is
 stored in this conversation, and the value can be rotated without a code change.
 
-| Variable | Value for `info@sharritech.com` |
+| Variable | Value for `sharritech@outlook.com` |
 | --- | --- |
 | `SMTP_HOST` | `smtp.hostinger.com` (or whatever Plesk shows under *Mail → Mail Settings → Outgoing*) |
 | `SMTP_PORT` | `465` |
 | `SMTP_SECURE` | `true` |
-| `SMTP_USER` | `info@sharritech.com` |
+| `SMTP_USER` | `sharritech@outlook.com` |
 | `SMTP_PASS` | the mailbox password |
-| `MAIL_FROM` | `SharriTech <info@sharritech.com>` |
+| `MAIL_FROM` | `SharriTech <sharritech@outlook.com>` |
 
 Then redeploy. `GET /admin/email` will change from *"not configured"* to the
 live outbox, and the first real order will arrive in the inbox.
@@ -50,12 +50,12 @@ mailbox). Use that as `SMTP_PASS`; it can be revoked in one click.
 
 ## 2. Which host is it? (`sharri.tech` on Plesk)
 
-`info@sharritech.com` is not necessarily the `@outlook.com` address, and the two
+`sharritech@outlook.com` is not necessarily the `@outlook.com` address, and the two
 need different settings:
 
 | What you have | `SMTP_HOST` | Notes |
 | --- | --- | --- |
-| Mailbox on the Plesk server (`info@sharritech.com`) | `smtp.hostinger.com` or your server's hostname — see *Plesk → Mail → Mail Settings → Outgoing mail server* | Use port 465 with `SMTP_SECURE=true` |
+| Mailbox on the Plesk server (`sharritech@outlook.com`) | `smtp.hostinger.com` or your server's hostname — see *Plesk → Mail → Mail Settings → Outgoing mail server* | Use port 465 with `SMTP_SECURE=true` |
 | `@outlook.com` address | `smtp.office365.com` | Port `587`, `SMTP_SECURE=false`; the account must have 2FA and an app password |
 | No mailbox yet | leave `SMTP_HOST` empty | Emails are still written to **Admin → Email**, so nothing is lost |
 

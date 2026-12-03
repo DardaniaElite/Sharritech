@@ -141,6 +141,17 @@ const config = {
     },
   },
 
+  /* "Continue with Microsoft", for the owner's @outlook.com address and for a
+     shop that signs in with a work account. Same rule as Google: no pair of
+     values, no button. */
+  microsoft: {
+    clientId: process.env.MICROSOFT_CLIENT_ID || '',
+    clientSecret: process.env.MICROSOFT_CLIENT_SECRET || '',
+    get enabled() {
+      return Boolean(this.clientId && this.clientSecret);
+    },
+  },
+
   defaults: {
     locale: process.env.DEFAULT_LOCALE || 'sq',
     locales: ['sq', 'en', 'de'],

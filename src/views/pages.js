@@ -378,7 +378,9 @@ function productDetail({ locale, settings, product, related, categories }) {
 
       <div class="detail">
         <div class="gallery" data-gallery data-count="${product.images.length}">
-          <div class="gallery-main" data-gallery-main>
+          <div class="gallery-main" data-gallery-main
+               data-label-close="${t(locale, 'gallery.zoomOff')}"
+               data-label-zoomed="${t(locale, 'gallery.zoomed')}">
             ${product.images.length
               ? html`<img src="${product.images[0]}"${raw(c.cutoutClass(product.images[0]))} alt="${name}" width="700" height="700"
                           fetchpriority="high" decoding="async" data-gallery-image>`
@@ -390,6 +392,23 @@ function productDetail({ locale, settings, product, related, categories }) {
                       data-label-unlock="${t(locale, 'gallery.zoomOff')}">
                   ${raw(icon('search', { size: 13 }))} ${t(locale, 'gallery.zoom')}
                 </span>`
+              : ''}
+            ${product.spin && product.spin.length
+              ? html`
+                <div class="spin" data-spin data-frames="${product.spin.length}"
+                     role="img" tabindex="0"
+                     aria-label="${name} — ${t(locale, 'spin.label')}"
+                     data-hint="${t(locale, 'spin.hint')}">
+                  <div class="spin-strip" data-spin-strip>
+                    ${product.spin.map(
+                      (src, index) => html`<img src="${src}" alt="" width="700" height="700"
+                           ${index === 0 ? raw('fetchpriority="high" decoding="async"') : raw('loading="lazy" decoding="async"')}>`
+                    )}
+                  </div>
+                  <button type="button" class="spin-btn" data-spin-toggle
+                          aria-pressed="false">${t(locale, 'spin.play')}</button>
+                  <span class="spin-hint" data-spin-hint aria-hidden="true">${t(locale, 'spin.hint')}</span>
+                </div>`
               : ''}
             ${product.images.length > 1
               ? html`

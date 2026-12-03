@@ -16,6 +16,7 @@ const NAV = [
   { href: '/admin/produktet', icon: 'box', label: 'Produktet', key: 'products' },
   { href: '/admin/kategorite', icon: 'grid', label: 'Kategoritë', key: 'categories' },
   { href: '/admin/porosite', icon: 'cart', label: 'Porositë', key: 'orders' },
+  { href: '/admin/turne', icon: 'clock', label: 'Turne', key: 'shifts' },
   { href: '/dorezimi', icon: 'truck', label: 'Dorëzimi', key: 'courier' },
   { href: '/admin/mesazhet', icon: 'inbox', label: 'Mesazhet', key: 'messages' },
   { href: '/admin/email', icon: 'mail', label: 'Email-et', key: 'outbox' },
@@ -108,7 +109,24 @@ function adminLayout({ title, active, user, stats, body, flash, topActions = '',
 
 /* ----------------------------------------------------------------- login */
 
-function loginPage({ csrf, error, notice, username = '', locked = false }) {
+/**
+ * The Google mark, inline.
+ *
+ * The brand guidelines for "Sign in with Google" require their mark, the
+ * wordmark rendered as text rather than an image, and no other logo in the
+ * button. This is the four-colour G at 18 px; the wordmark beside it is the
+ * button's own text.
+ */
+function googleMark() {
+  return `<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+    <path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-3.1-.4-4.5H24v8.5h11.8c-.5 2.7-2 5-4.4 6.6v5.5h7.1c4.1-3.8 6.6-9.4 6.6-16.1z"/>
+    <path fill="#34A853" d="M24 46c5.9 0 10.9-2 14.5-5.4l-7.1-5.5c-2 1.3-4.5 2.1-7.4 2.1-5.7 0-10.5-3.8-12.2-9H4.5v5.7C8.1 41.1 15.4 46 24 46z"/>
+    <path fill="#FBBC05" d="M11.8 28.2c-.4-1.3-.7-2.7-.7-4.2s.3-2.9.7-4.2V14H4.5C3 17.1 2.2 20.4 2.2 24s.9 6.9 2.3 10l7.3-5.8z"/>
+    <path fill="#EA4335" d="M24 10.8c3.2 0 6.1 1.1 8.4 3.3l6.3-6.3C34.9 4.1 29.9 2 24 2 15.4 2 8.1 6.9 4.5 14l7.3 5.8c1.7-5.2 6.5-9 12.2-9z"/>
+  </svg>`;
+}
+
+function loginPage({ csrf, error, notice, username = '', locked = false, googleReady = false }) {
   return html`<!DOCTYPE html>
 <html lang="sq">
 <head>
@@ -151,6 +169,17 @@ function loginPage({ csrf, error, notice, username = '', locked = false }) {
           ${raw(icon('lock', { size: 17 }))} Hyr
         </button>
       </form>
+
+      ${googleReady
+        ? html`
+          <div class="login-or"><span>ose</span></div>
+          <a class="btn btn-block btn-ghost login-google" href="/admin/google">
+            ${raw(googleMark())} Vazhdo me Google
+          </a>
+          <p class="tiny muted mt-10 text-center">
+            Vetëm adresa e regjistruar si personel pranohet. Kjo nuk krijon llogari.
+          </p>`
+        : ''}
 
       <p class="tiny muted mt-18 text-center">
         <a href="/" class="link-strong">← Kthehu në faqen kryesore</a>
@@ -1178,7 +1207,225 @@ function ordersPage({ user, stats, orders, filter = 'open', flash }) {
  * injected into this page — it is our own template, but "our own template" is
  * how stored XSS usually starts.
  */
-function outboxPage({ user, stats, messages, flash, configured, diagnostic, testResult }) {
+/* --------------------------------------------------------------- shifts */
+
+/** "2 orë 15 min" from milliseconds. */
+function dur(ms) {
+  const total = Math.max(0, Math.round(Number(ms) / 60000));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (!total) return '—';
+  return h ? `${h} orë ${m} min` : `${m} min`;
+}
+
+function hhmm(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function dayLabel(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString('sq', { day: '2-digit', month: 'short' });
+}
+
+/**
+ * The owner's view of every shift.
+ *
+ * This is the one screen where a worker's day is readable — which is exactly
+ * why it shows the shift, the stops, the two evidence photos and nothing else
+ * about the person. No continuous trail, no home address, no browsing. A shift
+ * is a work record, and a work record that starts to look like a life record is
+ * a liability rather than a feature.
+ */
+function shiftsPage({ user, stats, flash, shifts = [], filter = '', workers = [], requests = [] }) {
+  const shown = shifts.filter((s) => (filter ? s.userId === filter : true));
+  const live = shifts.filter((s) => s.status === 'on-duty');
+
+  const totals = shown.reduce(
+    (acc, s) => {
+      const sum = s.summary || {};
+      acc.onDuty += Number(sum.onDutyMs) || 0;
+      acc.deliveries += Number(sum.deliveries) || 0;
+      acc.pickups += Number(sum.pickups) || 0;
+      acc.stops += Number(sum.stops) || 0;
+      return acc;
+    },
+    { onDuty: 0, deliveries: 0, pickups: 0, stops: 0 }
+  );
+
+  const nameOf = (id) => {
+    const w = workers.find((x) => x.id === id);
+    return w ? w.displayName || w.username : id;
+  };
+
+  return adminLayout({
+    title: 'Turne',
+    active: 'shifts',
+    user,
+    stats,
+    flash,
+    wide: true,
+    body: html`
+      <div class="card-box">
+        <div class="card-box-head">
+          <div>
+            <h2>Kush është në detyrë</h2>
+            <div class="sub small muted mt-4">
+              Vendndodhja regjistrohet vetëm ndërsa punëtori është në detyrë dhe faqja e tij është e hapur.
+            </div>
+          </div>
+        </div>
+        <div class="card-box-body">
+          ${live.length
+            ? html`<div class="chip-row">
+                ${live.map(
+                  (s) => html`<span class="chip chip-active">
+                    ${nameOf(s.userId)} · që nga ${hhmm(s.startedAt)}
+                  </span>`
+                )}
+              </div>`
+            : html`<p class="muted small">Askush nuk është në detyrë tani.</p>`}
+
+          <div class="chip-row mt-10">
+            <a class="chip ${filter ? '' : 'chip-active'}" href="/admin/turne">Të gjithë</a>
+            ${workers.map(
+              (w) => html`<a class="chip ${filter === w.id ? 'chip-active' : ''}"
+                href="/admin/turne?punetori=${w.id}">${w.displayName || w.username}</a>`
+            )}
+          </div>
+
+          <div class="stat-row">
+            <div class="stat"><b>${dur(totals.onDuty)}</b><span>në detyrë</span></div>
+            <div class="stat"><b>${totals.stops}</b><span>ndalesa</span></div>
+            <div class="stat"><b>${totals.pickups}</b><span>marrje</span></div>
+            <div class="stat"><b>${totals.deliveries}</b><span>dorëzime</span></div>
+          </div>
+        </div>
+      </div>
+
+      ${requests.length
+        ? html`<div class="card-box">
+            <div class="card-box-head">
+              <div>
+                <h2>Kërkesa për qasje <span class="pill">${requests.length}</span></h2>
+                <div class="sub small muted mt-4">
+                  Këto njerëz kërkojnë llogari pune. Asnjë llogari nuk krijohet vetë —
+                  ju e krijoni këtu, dhe email-i lidhet me hyrjen me Google.
+                </div>
+              </div>
+            </div>
+            <div class="card-box-body">
+              ${requests.map(
+                (r) => html`
+                  <div class="request-row">
+                    <div>
+                      <b>${r.name}</b>
+                      <span class="tag">${r.role === 'admin' ? 'Administrator' : 'Dorëzues'}</span>
+                      <div class="small muted mt-4">
+                        ${r.phone}${r.email ? ` · ${r.email}` : ''} · ${new Date(r.createdAt).toLocaleString('sq')}
+                      </div>
+                      ${r.note ? html`<p class="small mt-4">${r.note}</p>` : ''}
+                    </div>
+                    <div class="actions">
+                      <form method="post" action="/admin/turne/kerkesa/${r.id}/prano">
+                        <input type="hidden" name="_csrf" value="${user.__csrf}">
+                        <button class="btn btn-sm" type="submit">Krijo llogarinë</button>
+                      </form>
+                      <form method="post" action="/admin/turne/kerkesa/${r.id}/refuzo">
+                        <input type="hidden" name="_csrf" value="${user.__csrf}">
+                        <button class="btn btn-sm btn-ghost" type="submit">Refuzo</button>
+                      </form>
+                    </div>
+                  </div>`
+              )}
+            </div>
+          </div>`
+        : ''}
+
+      ${shown.length
+        ? html`<div class="stack-14">
+            ${shown.map((s) => {
+              const sum = s.summary || {};
+              const stops = Array.isArray(s.stops) ? s.stops : [];
+              const deliveries = Array.isArray(s.deliveries) ? s.deliveries : [];
+              return html`
+                <div class="card-box">
+                  <div class="card-box-head">
+                    <div>
+                      <h2>
+                        ${nameOf(s.userId)}
+                        ${s.status === 'on-duty'
+                          ? html`<span class="tag tag-ok">në detyrë</span>`
+                          : html`<span class="tag">përfunduar</span>`}
+                        ${s.purgedAt ? html`<span class="tag tag-warn">e arkivuar</span>` : ''}
+                      </h2>
+                      <div class="sub small muted mt-4">
+                        ${dayLabel(s.startedAt)} · ${hhmm(s.startedAt)} – ${hhmm(s.endedAt) || 'tani'}
+                        · ${dur(s.status === 'on-duty' ? Date.now() - new Date(s.startedAt) : sum.onDutyMs)}
+                      </div>
+                    </div>
+                    <div class="actions">
+                      ${s.status !== 'on-duty'
+                        ? html`<form method="post" action="/admin/turne/${s.id}/harro"
+                                onsubmit="return confirm('Të fshihen pozicionet e këtij ndërrimi? Përmbledhja mbetet.')">
+                            <input type="hidden" name="_csrf" value="${user.__csrf}">
+                            <button class="btn btn-sm btn-ghost" type="submit">Fshi pozicionet</button>
+                          </form>`
+                        : ''}
+                    </div>
+                  </div>
+
+                  <div class="card-box-body">
+                    <div class="stat-row">
+                      <div class="stat"><b>${sum.stops ?? stops.length}</b><span>ndalesa</span></div>
+                      <div class="stat"><b>${sum.pickups ?? 0}</b><span>marrje</span></div>
+                      <div class="stat"><b>${sum.deliveries ?? deliveries.length}</b><span>dorëzime</span></div>
+                      <div class="stat"><b>${dur(sum.longestStopMs)}</b><span>ndalesa më e gjatë</span></div>
+                      <div class="stat"><b>${((sum.distanceM || 0) / 1000).toFixed(1)} km</b><span>distanca</span></div>
+                    </div>
+
+                    ${stops.length
+                      ? html`<table class="duty-table mt-14">
+                          <tr><th>Ora</th><th>Lloji</th><th>Ku</th><th>Qëndrimi</th></tr>
+                          ${stops.map(
+                            (st) => html`<tr>
+                              <td class="mono">${hhmm(st.arrivedAt)}</td>
+                              <td>${st.kind}</td>
+                              <td>${st.label || '—'}</td>
+                              <td>${st.leftAt ? dur(st.dwellMs) : html`<span class="tag tag-brand">ende</span>`}</td>
+                            </tr>`
+                          )}
+                        </table>`
+                      : html`<p class="muted small mt-10">Nuk ka ndalesa të regjistruara.</p>`}
+
+                    ${deliveries.length
+                      ? html`<h3 class="mt-16">Foto dëshmi</h3>
+                        <div class="proof-row">
+                          ${deliveries.map(
+                            (d) => html`<figure class="proof">
+                              <img src="/uploads/${d.photo}" alt="Foto e dorëzimit" loading="lazy">
+                              <figcaption>
+                                ${d.orderId}<br>
+                                ${hhmm(d.at)} · ${Number(d.lat).toFixed(4)}, ${Number(d.lng).toFixed(4)}
+                                ${d.acc ? html`<br><span class="muted">±${d.acc} m</span>` : ''}
+                              </figcaption>
+                            </figure>`
+                          )}
+                        </div>`
+                      : ''}
+                  </div>
+                </div>`;
+            })}
+          </div>`
+        : html`<div class="card-box"><div class="card-box-body">
+            <p class="muted">Nuk ka turne të regjistruara ende.</p>
+          </div></div>`}
+    `,
+  });
+}
+
+function outboxPage({ user, stats, messages, flash, configured, diagnostic, testResult, fromWarning }) {
   const STATUS = {
     sent: { label: 'Dërguar', cls: 'tag-ok' },
     logged: { label: 'Regjistruar (pa SMTP)', cls: 'tag-brand' },
@@ -1200,6 +1447,12 @@ function outboxPage({ user, stats, messages, flash, configured, diagnostic, test
             Vendosni SMTP_HOST, SMTP_USER dhe SMTP_PASS në .env për t’i dërguar vërtet.
             Udhëzuesi: <code>docs/EMAIL-SETUP.md</code>
           </div>`}
+
+      ${fromWarning
+        ? html`<div class="alert alert-warn">
+            <b>Adresa e dërguesit.</b> ${fromWarning}
+          </div>`
+        : ''}
 
       <div class="card-box">
         <div class="card-box-head">
@@ -1705,6 +1958,7 @@ module.exports = {
   securityPage,
   messagesPage,
   outboxPage,
+  shiftsPage,
   settingsPage,
   accountPage,
   errorPage,

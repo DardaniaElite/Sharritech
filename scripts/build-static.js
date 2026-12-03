@@ -265,7 +265,7 @@ function rewriteUrls(html, locale = 'sq') {
  * on this deployment, and both are already on the same page.
  */
 /** Where an order goes from a static host: the shop's own inbox. */
-const SHOP_EMAIL = 'info@sharritech.com';
+const SHOP_EMAIL = 'sharritech@outlook.com';
 
 /**
  * The order form's notice on a static host.
@@ -302,9 +302,9 @@ function accountNotice(locale) {
 
 function staticNotice(locale) {
   const text = {
-    sq: 'Kjo faqe është katalog statik: formulari nuk dërgohet. Na shkruani në info@sharritech.com ose telefononi.',
-    en: 'This is a static catalogue: the form cannot be sent. Email info@sharritech.com or phone us instead.',
-    de: 'Dies ist ein statischer Katalog: Das Formular kann nicht gesendet werden. Schreiben Sie an info@sharritech.com oder rufen Sie an.',
+    sq: 'Kjo faqe është katalog statik: formulari nuk dërgohet. Na shkruani në sharritech@outlook.com ose telefononi.',
+    en: 'This is a static catalogue: the form cannot be sent. Email sharritech@outlook.com or phone us instead.',
+    de: 'Dies ist ein statischer Katalog: Das Formular kann nicht gesendet werden. Schreiben Sie an sharritech@outlook.com oder rufen Sie an.',
   };
   return escapeHtml(text[locale] || text.sq);
 }
