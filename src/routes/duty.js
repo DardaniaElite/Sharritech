@@ -96,7 +96,8 @@ function layoutFor({ title, user, body, shift }) {
     </div>
     <div class="courier-user">
       <span class="muted small">${user.displayName || user.username}</span>
-      <form method="post" action="/admin/dil">
+      <form method="post" action="/admin/logout">
+        <input type="hidden" name="_csrf" value="${user.__csrf || ''}">
         <button class="btn btn-sm btn-ghost" type="submit">Shkëputu</button>
       </form>
     </div>
@@ -204,6 +205,18 @@ function csrfToken() {
 
 function csrfVerify(req) {
   return csrf.verify(req.body && req.body._csrf);
+}
+
+/**
+ * The staff session's CSRF token, for the sign-out form.
+ *
+ * The sign-out button lives on this page but the route that serves it is in the
+ * admin router, whose every POST is checked against the session token. Without
+ * it the button bounced off a 403 and the worker stayed signed in — the one
+ * control a shared delivery phone needs most.
+ */
+function withToken(req, user) {
+  return { ...user, __csrf: (req.session && req.session.csrf) || '' };
 }
 
 function requireStaff(req, res, next) {
@@ -339,6 +352,7 @@ router.get('/', requireStaff, (req, res) => {
             ndalesat, marrjet dhe dorëzimet me foto shkojnë te pronari.
           </p>
           <form method="post" action="/dorezimi/fillo">
+            <input type="hidden" name="_csrf" value="${csrfToken()}">
             <button class="btn btn-lg btn-block" type="submit">
               ${raw(icon('check', { size: 18 }))} Filloj detyrën
             </button>
@@ -365,6 +379,7 @@ router.get('/', requireStaff, (req, res) => {
             <b class="duty-clock-time">${summary.deliveries}</b>
           </div>
           <form method="post" action="/dorezimi/fundo">
+            <input type="hidden" name="_csrf" value="${csrfToken()}">
             <button class="btn btn-sm btn-ghost" type="submit">Përfundoj detyrën</button>
           </form>
         </section>
@@ -401,6 +416,7 @@ router.get('/', requireStaff, (req, res) => {
                 ${stop.leftAt
                   ? html`<span class="muted small">${clock(stop.dwellMs)}</span>`
                   : html`<form method="post" action="/dorezimi/ndalesa/${stop.id}/dal">
+                      <input type="hidden" name="_csrf" value="${csrfToken()}">
                       <button class="btn btn-sm btn-ghost" type="submit">Dola</button>
                     </form>`}
               </li>`
@@ -436,10 +452,25 @@ router.get('/', requireStaff, (req, res) => {
       : ''}
   `;
 
-  res.type('html').send(layoutFor({ title: 'Detyra', user, body, shift }).toString());
+  res
+    .type('html')
+    .send(layoutFor({ title: 'Detyra', user: withToken(req, user), body, shift }).toString());
 });
 
-router.post('/fillo', requireStaff, async (req, res) => {
+/**
+ * Every POST that changes a shift, a stop or a delivery is checked against the
+ * token the page issued. Until now these three routes had no check at all, so a
+ * page on another site could start or end a worker's shift for them.
+ */
+function requireCsrf(req, res, next) {
+  if (csrfVerify(req)) return next();
+  return res
+    .status(403)
+    .type('text')
+    .send('Formulari skadoi. Rifreskoni faqen dhe provoni përsëri.');
+}
+
+router.post('/fillo', requireStaff, requireCsrf, async (req, res) => {
   await shifts.startShift(req.user.id, {
     device: req.get('user-agent') || '',
     ip: req.ip,
@@ -447,7 +478,7 @@ router.post('/fillo', requireStaff, async (req, res) => {
   res.redirect(303, '/dorezimi');
 });
 
-router.post('/fundo', requireStaff, async (req, res) => {
+router.post('/fundo', requireStaff, requireCsrf, async (req, res) => {
   const result = await shifts.endShift(req.user.id);
   if (!result.ok) return res.status(400).type('text').send(result.error);
   return res.redirect(303, '/dorezimi/fund');
@@ -482,7 +513,9 @@ router.get('/fund', requireStaff, (req, res) => {
       <p><a class="btn btn-ghost" href="/dorezimi">Kthehu</a></p>
     </section>`;
 
-  res.type('html').send(layoutFor({ title: 'Përmbledhja', user, body, shift: null }).toString());
+  res
+    .type('html')
+    .send(layoutFor({ title: 'Përmbledhja', user: withToken(req, user), body, shift: null }).toString());
 });
 
 /* ------------------------------------------------------------------ actions */
@@ -527,7 +560,7 @@ router.post('/ndalesa', requireStaff, express.json({ limit: '4kb' }), async (req
   return res.json({ ok: true, stop: { id: result.stop.id, at: result.stop.arrivedAt } });
 });
 
-router.post('/ndalesa/:id/dal', requireStaff, async (req, res) => {
+router.post('/ndalesa/:id/dal', requireStaff, requireCsrf, async (req, res) => {
   await shifts.checkOut(req.user.id, req.params.id);
   res.redirect(303, '/dorezimi');
 });

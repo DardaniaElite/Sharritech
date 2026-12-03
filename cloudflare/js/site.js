@@ -1086,6 +1086,57 @@
     });
   });
 
+  /* ---------------------------------------------------- static review form
+     Same reasoning as the enquiry form, but a review is worth more than a
+     generic message: the visitor has already chosen a rating and written the
+     words, so the draft carries the product, the stars and the text, addressed
+     so the owner can approve it from the same place as any other review. */
+  document.querySelectorAll('form[data-static-review]').forEach(function (form) {
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+
+      var value = function (name) {
+        var field = form.querySelector('[name="' + name + '"]');
+        return field ? String(field.value || '').trim() : '';
+      };
+      var checked = form.querySelector('input[name="rating"]:checked');
+      var stars = checked ? checked.value : '';
+      var lang = document.documentElement.lang;
+
+      /* The form sits inside the panel, so the product is on the page around
+         it; the heading beside the price is the name the visitor would use. */
+      var title = document.querySelector('.pd-title, h1');
+      var product = title ? String(title.textContent || '').trim() : '';
+      if (!product) product = window.location.pathname;
+
+      var headings = {
+        sq: 'Vlerësim i ri për: ',
+        en: 'New review for: ',
+        de: 'Neue Bewertung für: ',
+      };
+      var labels = {
+        sq: ['Vlerësimi', 'Emri', 'Shkruani vlerësimin tuaj:'],
+        en: ['Rating', 'Name', 'Write your review:'],
+        de: ['Bewertung', 'Name', 'Schreiben Sie Ihre Bewertung:'],
+      };
+      var head = headings[lang] || headings.sq;
+      var label = labels[lang] || labels.sq;
+
+      var body = [
+        label[0] + ': ' + (stars ? stars + ' / 5' : '—'),
+        label[1] + ': ' + (value('name') || value('email') || '—'),
+        '',
+        value('body'),
+      ].join('\n');
+
+      window.location.href =
+        'mailto:sharritech@outlook.com?subject=' +
+        encodeURIComponent(head + product) +
+        '&body=' +
+        encodeURIComponent(body);
+    });
+  });
+
   /* ---------------------------------------------------- static checkout
      On a static host there is no server to take an order, so Send used to
      reload the page. Rather than pretend, the order is turned into a message

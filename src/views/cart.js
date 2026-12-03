@@ -100,7 +100,7 @@ function cart({ locale }) {
  * see what they are about to order, and the form posts only ids and quantities.
  * Names and prices travel back from the server.
  */
-function checkout({ locale, branches, error = null, shopper = null }) {
+function checkout({ locale, branches, error = null, shopper = null, csrf = '' }) {
   const suffix = langSuffix(locale);
 
   return html`
@@ -117,6 +117,7 @@ function checkout({ locale, branches, error = null, shopper = null }) {
         ${error ? html`<div class="alert alert-err" role="alert">${error}</div>` : ''}
 
         <form class="checkout-layout" method="post" action="/porosit${suffix}" data-checkout-form>
+          <input type="hidden" name="_csrf" value="${csrf}">
           <div class="checkout-main">
             <div class="panel">
               <div class="panel-title">${t(locale, 'checkout.yourDetails')}</div>

@@ -11,6 +11,7 @@ const store = require('../store');
 const db = require('../db');
 const csrf = require('../csrf');
 const ratelimit = require('../ratelimit');
+const security = require('../security');
 const { asyncHandler } = require('../errors');
 const { validate, schemas } = require('../validation');
 const pages = require('../views/pages');
@@ -118,6 +119,23 @@ function shopperFor(req) {
     return found ? customers.publicCustomer(found.customer) : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * The signed-in shopper's CSRF token, for the forms that place an order.
+ *
+ * The customer session already carries one; nothing was reading it, so the
+ * checkout POST accepted any request that happened to carry the victim's cookie
+ * and rate-limiting was the only thing in the way.
+ */
+function shopperCsrf(req) {
+  try {
+    const customers = require('../store/customers');
+    const found = customers.customerFromToken(req.cookies?.[customers.CUSTOMER_COOKIE]);
+    return found && found.session ? found.session.csrf || '' : '';
+  } catch {
+    return '';
   }
 }
 
@@ -566,7 +584,7 @@ router.get('/porosit', (req, res) => {
     description: ctx.settings.tagline,
     noIndex: true,
     body: cartViews
-      .checkout({ locale: ctx.locale, branches, shopper })
+      .checkout({ locale: ctx.locale, branches, shopper, csrf: shopperCsrf(req) })
       .toString(),
   });
 });
@@ -634,6 +652,30 @@ router.post('/porosit', ratelimit.orderLimiter(), async (req, res, next) => {
       return res.redirect(303, `/llogaria/hyr?next=${encodeURIComponent('/porosit')}`);
     }
 
+    /* The order is placed while the shopper is signed in, so the form carries
+       the customer session's own token. Without this check any page on the
+       internet could place an order as whoever's cookie the browser sent, and
+       the only thing standing in the way was a rate limit. */
+    if (!security.safeEqual(req.body._csrf, shopperCsrf(req))) {
+      return sendPage(req, res, {
+        status: 403,
+        title: 'Porosit',
+        description: ctx.settings.tagline,
+        noIndex: true,
+        body: cartViews
+          .checkout({
+            locale: ctx.locale,
+            branches: (Array.isArray(ctx.settings.locations) ? ctx.settings.locations : []).filter(
+              (loc) => loc && loc.name
+            ),
+            error: 'Sesioni skadoi. Rifreskoni faqen dhe provoni përsëri.',
+            shopper,
+            csrf: shopperCsrf(req),
+          })
+          .toString(),
+      });
+    }
+
     const result = await store.createOrder(
       {
         customerId: shopper.id,
@@ -665,6 +707,8 @@ router.post('/porosit', ratelimit.orderLimiter(), async (req, res, next) => {
               (loc) => loc && loc.name
             ),
             error: result.error,
+            shopper,
+            csrf: shopperCsrf(req),
           })
           .toString(),
       });

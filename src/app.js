@@ -175,7 +175,15 @@ function createApp() {
     '/admin',
     requireAuth(),
     (req, res, next) => {
-      if (req.user && req.user.role === 'courier') return res.redirect(303, '/dorezimi');
+      /* Signing out is the exception. A courier holds a staff session but belongs
+         on /dorezimi, so this bounce caught their sign-out POST as well and sent
+         it back to the duty screen with the session intact: on a shared delivery
+         phone there was no way to sign out at all. /logout is safe for them — it
+         destroys the caller's own session and nothing else. */
+      const signingOut = req.path === '/logout';
+      if (req.user && req.user.role === 'courier' && !signingOut) {
+        return res.redirect(303, '/dorezimi');
+      }
       return next();
     },
     adminRoutes

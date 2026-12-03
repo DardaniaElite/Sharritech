@@ -81,6 +81,15 @@ function client() {
  * session. This is the path a real visitor takes, so the tests exercise the
  * same gate production does rather than reaching past it.
  */
+/**
+ * A signed-in shopper who can place an order.
+ *
+ * Placing an order now needs the customer session's CSRF token, exactly as a
+ * browser sends it, but the tests below are about pricing and ownership rather
+ * than about the token. So the token is fetched once here and attached to every
+ * POST this client makes, which is what the real form does. The token check has
+ * its own tests in checkout-csrf.test.js.
+ */
 async function signedInCustomer(email = 'bleres@example.com', name = 'Test BlerÃ«s') {
   const c = client();
   const page = await (await c.get('/llogaria/regjistrohu')).text();
@@ -93,6 +102,14 @@ async function signedInCustomer(email = 'bleres@example.com', name = 'Test BlerÃ
     password2: 'TestFjalekalim1',
   });
   assert.equal(res.status, 303, 'sign-up did not redirect');
+
+  const checkout = await (await c.get('/porosit')).text();
+  const form = checkout.slice(checkout.lastIndexOf('<form', checkout.indexOf('data-checkout-form')));
+  const orderToken = (/name="_csrf" value="([^"]+)"/.exec(form) || [])[1];
+  assert.ok(orderToken, 'the checkout form issued no token');
+
+  const post = c.post.bind(c);
+  c.post = (path, body = {}) => post(path, { _csrf: orderToken, ...body });
   return c;
 }
 
