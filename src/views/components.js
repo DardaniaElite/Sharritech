@@ -9,6 +9,29 @@ const { icon } = require('./icons');
 const { t } = require('../i18n');
 const { thumbFor } = require('../image');
 
+/**
+ * Is this photo a cut-out?
+ *
+ * Photos whose white canvas has been removed are prefixed at write time (see
+ * scripts/cutout-photos.js). The name is enough to tell the two treatments
+ * apart, so no extra field has to be stored and migrated on 235 products.
+ */
+function isCutout(src) {
+  return /\/cut-/.test(String(src || ''));
+}
+
+/**
+ * Attribute fragment marking a cut-out photo.
+ *
+ * The class is what the stylesheet styles. `data-cutout` carries the same fact
+ * in a way scripts can read: the static export rewrites photo URLs from
+ * /uploads/ to /media/, so a script that sniffed for the "cut-" filename would
+ * work on the server and silently stop working on the published site.
+ */
+function cutoutClass(src) {
+  return isCutout(src) ? ' class="is-cutout" data-cutout="1"' : '';
+}
+
 function localizedName(entity, locale) {
   if (!entity) return '';
   if (locale === 'en' && entity.nameEn) return entity.nameEn;
@@ -50,7 +73,7 @@ function productCard(product, locale, headingLevel = 3) {
           ${stockBadge(product, locale)}
         </div>
         ${product.image
-          ? html`<img src="${thumbFor(product.image)}" alt="${name}" loading="lazy" decoding="async" width="400" height="400">`
+          ? html`<img src="${thumbFor(product.image)}"${raw(cutoutClass(product.image))} alt="${name}" loading="lazy" decoding="async" width="400" height="400">`
           : html`<span class="placeholder">${raw(icon('image', { size: 42, stroke: 1.2 }))}</span>`}
       </a>
 
@@ -298,4 +321,6 @@ module.exports = {
   toolbar,
   pageHead,
   langSuffix,
+  isCutout,
+  cutoutClass,
 };

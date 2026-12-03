@@ -313,7 +313,10 @@ router.get('/produkt/:slug', (req, res) => {
     body: pages
       .productDetail({
         locale: ctx.locale,
-        settings: ctx.settings,
+        /* The share menu needs an absolute address to send. `ctx.settings` only
+           ever carries __origin as far as layout(), so resolve it here, from the
+           same helper the canonical URL uses. */
+        settings: { ...ctx.settings, __origin: originFor(req) },
         product,
         related,
         categories: ctx.categories,
@@ -395,6 +398,36 @@ router.get('/shporta', (req, res) => {
     description: ctx.settings.tagline,
     noIndex: true,
     body: cartViews.cart({ locale: ctx.locale }).toString(),
+  });
+});
+
+/**
+ * Saved items.
+ *
+ * No session, no account, no server-side list: the page is a shell that site.js
+ * fills from this browser's own storage. Kept out of search results because it is
+ * empty for everyone arriving from one, and an empty page in an index is a bad
+ * first impression.
+ */
+router.get('/te-preferuar', (req, res) => {
+  const ctx = pageContext(req);
+  const title = { sq: 'Të preferuarat', en: 'Saved items', de: 'Merkliste' }[ctx.locale] || 'Të preferuarat';
+  sendPage(req, res, {
+    title,
+    description: ctx.settings.tagline,
+    noIndex: true,
+    body: pages.wishlist({ locale: ctx.locale }).toString(),
+  });
+});
+
+router.get('/krahaso', (req, res) => {
+  const ctx = pageContext(req);
+  const title = { sq: 'Krahaso produktet', en: 'Compare products', de: 'Produkte vergleichen' }[ctx.locale] || 'Krahaso produktet';
+  sendPage(req, res, {
+    title,
+    description: ctx.settings.tagline,
+    noIndex: true,
+    body: pages.compare({ locale: ctx.locale }).toString(),
   });
 });
 

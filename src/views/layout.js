@@ -96,6 +96,36 @@ function header({ settings, locale, path, pathname, categories, user }) {
 
   return html`
     <a class="skip-link" href="#main">${tr('a11y.skip')}</a>
+
+    ${/*
+      Announcement strip.
+
+      One short line of reassurance above the header, the way every shop in the
+      region opens. It is not a promo banner that rotates and steals attention:
+      it states delivery and payment terms that are true, and it can be switched
+      off from settings so it never becomes permanent furniture.
+    */ ''}
+    ${settings.announcement !== false
+      ? html`
+        <div class="announce" role="region" aria-label="${tr('a11y.announce')}">
+          <div class="container announce-inner">
+            <span class="announce-item">
+              ${raw(icon('truck', { size: 15 }))} ${tr('announce.delivery')}
+            </span>
+            <span class="announce-sep" aria-hidden="true"></span>
+            <span class="announce-item">
+              ${raw(icon('shield', { size: 15 }))} ${tr('announce.secure')}
+            </span>
+            ${isDialable(settings.phone)
+              ? html`<span class="announce-sep" aria-hidden="true"></span>
+                <a class="announce-item announce-link" href="${telHref(settings.phone)}">
+                  ${raw(icon('phone', { size: 15 }))} ${telDisplay(settings.phone)}
+                </a>`
+              : ''}
+          </div>
+        </div>`
+      : ''}
+
     <header class="site-header">
       <div class="container header-inner">
         ${brandLink(settings, locale, 1)}
@@ -121,9 +151,22 @@ function header({ settings, locale, path, pathname, categories, user }) {
             <input type="search" name="q" value="${searchValue}" placeholder="${tr('nav.search')}"
                    aria-label="${tr('nav.search')}" autocomplete="off">
             ${locale !== 'sq' ? html`<input type="hidden" name="lang" value="${locale}">` : ''}
-            <button class="sr-only" type="submit">${tr('nav.search')}</button>
+            <button class="search-submit" type="submit">${tr('nav.searchAction')}</button>
           </form>
           ${languageSwitch(locale, path)}
+          <a class="icon-btn wish-btn" href="/te-preferuar${locale === 'sq' ? '' : `?lang=${locale}`}"
+             aria-label="${tr('wishlist.open')}" title="${tr('wishlist.open')}">
+            ${raw(icon('heart', { size: 20 }))}
+            <span class="cart-count" data-wish-count hidden>0</span>
+          </a>
+          ${/* Only shown once something is in the comparison list: an empty
+               compare icon in the header would be a dead end on every visit. */ ''}
+          <a class="icon-btn compare-btn" href="/krahaso${locale === 'sq' ? '' : `?lang=${locale}`}"
+             aria-label="${tr('product.compare')}" title="${tr('product.compare')}"
+             data-compare-link hidden>
+            ${raw(icon('compare', { size: 20 }))}
+            <span class="cart-count" data-compare-count hidden>0</span>
+          </a>
           <a class="icon-btn cart-btn" href="/shporta${locale === 'sq' ? '' : `?lang=${locale}`}"
              aria-label="${tr('cart.open')}" title="${tr('cart.open')}">
             ${raw(icon('cart', { size: 20 }))}
@@ -138,6 +181,32 @@ function header({ settings, locale, path, pathname, categories, user }) {
           </button>
         </div>
       </div>
+
+      ${/*
+        Category strip.
+
+        A shop menu belongs under the shop name once there are more than a
+        handful of departments: it is the row a customer reads to understand what
+        this shop actually sells, and it keeps the main nav short. Rendered only
+        when there are categories, so an empty catalogue shows no empty bar.
+      */ ''}
+      ${navCats.length
+        ? html`
+          <div class="catstrip">
+            <div class="container catstrip-inner">
+              <a class="catstrip-all" href="${localeHref('/produkte', locale)}">
+                ${raw(icon('grid', { size: 15 }))} ${tr('nav.allCategories')}
+              </a>
+              <nav class="catstrip-links" aria-label="${tr('nav.categories')}">
+                ${(categories || []).map((cat) => {
+                  const name = locale === 'en' && cat.nameEn ? cat.nameEn : locale === 'de' && cat.nameDe ? cat.nameDe : cat.name;
+                  return html`<a href="${localeHref(`/kategoria/${cat.slug}`, locale)}"
+                    ${raw(here === `/kategoria/${cat.slug}` ? 'aria-current="page"' : '')}>${name}</a>`;
+                })}
+              </nav>
+            </div>
+          </div>`
+        : ''}
     </header>
 
     <div class="drawer" id="drawer" data-open="false" hidden>

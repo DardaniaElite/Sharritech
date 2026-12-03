@@ -57,6 +57,8 @@ const COPY = {
     details: 'Çfarë ruajmë saktësisht',
     scope: 'Këto qëndrojnë në pajisjen tuaj. Nuk dërgohen askund tjetër.',
     saved: 'Zgjedhja u ruajt.',
+    later: 'Më vonë',
+    laterNote: 'Pyetemi përsëri herën tjetër. Asgjë nuk ndryshon deri atëherë.',
   },
   en: {
     title: 'Cookies on this site',
@@ -67,6 +69,8 @@ const COPY = {
     details: 'What we store, exactly',
     scope: 'These stay on your device. They are not sent anywhere else.',
     saved: 'Your choice was saved.',
+    later: 'Later',
+    laterNote: 'We will ask again next time. Nothing changes until then.',
   },
   de: {
     title: 'Cookies auf dieser Seite',
@@ -77,6 +81,8 @@ const COPY = {
     details: 'Was wir genau speichern',
     scope: 'Diese bleiben auf Ihrem Gerät. Sie werden nirgendwohin gesendet.',
     saved: 'Ihre Wahl wurde gespeichert.',
+    later: 'Später',
+    laterNote: 'Wir fragen beim nächsten Besuch erneut. Bis dahin ändert sich nichts.',
   },
 };
 
@@ -106,6 +112,8 @@ function cookieNotice({ locale = 'sq' } = {}) {
           <button class="btn btn-sm btn-ghost" type="button" data-cookie-essential>
             ${copy.essential}
           </button>
+          <button class="btn btn-sm btn-quiet" type="button" data-cookie-later
+                  title="${copy.laterNote}">${copy.later}</button>
         </div>
       </div>
     </div>`;
