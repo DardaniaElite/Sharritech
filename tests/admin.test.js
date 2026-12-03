@@ -14,6 +14,7 @@ const db = require('../src/db');
 const store = require('../src/store');
 const { createApp } = require('../src/app');
 const security = require('../src/security');
+const image = require('../src/image');
 
 async function login(client) {
   const res = await signIn(client);
@@ -205,9 +206,9 @@ describe('admin CRUD', () => {
     assert.ok(fs.existsSync(main), 'webp written');
     assert.ok(fs.existsSync(thumb), 'thumbnail written');
 
-    // Dimensions were capped at 1400px.
+    // Dimensions stay within the canvas ceiling.
     const meta = await sharp(main).metadata();
-    assert.ok(meta.width <= 1400 && meta.height <= 1400);
+    assert.ok(meta.width <= image.MAX_W && meta.height <= image.MAX_H);
     assert.equal(meta.format, 'webp');
 
     // It appears on the storefront.
