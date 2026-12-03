@@ -18,26 +18,57 @@ Online store for electronics and home appliances, with an Albanian admin panel.
 | **Photos** | Drag-and-drop upload → auto-rotated, cropped to a square white canvas with the product centred, converted to WebP + thumbnails |
 | **Security** | bcrypt, session rotation, CSRF, lockout + rate limits, CSP, upload re-encoding, zod validation |
 | **Ops** | Request IDs, rotating structured logs, gzip, central error handling, Docker |
-| **Tests** | 181 automated tests, run against both storage backends + 4 audit scripts |
+| **Tests** | 500+ automated tests, run against both storage backends + 4 audit scripts |
 
 ---
 
 ## Nisja e shpejtë / Quick start
 
 ```bash
-# 1. Install dependencies
+# 1. Install dependencies (Node 20 or newer)
 npm install
 
-# 2. Import the catalogue from the old site (already done, safe to repeat)
+# 2. Create your settings file, then edit it if you want a different port
+#    Windows: copy .env.example .env
+cp .env.example .env
+
+# 3. Import the catalogue from the old site (safe to repeat)
 npm run setup
 
-# 3. Start
+# 4. Start
 npm start
 ```
 
 Open:
 * Storefront — <http://localhost:3000>
 * Admin — <http://localhost:3000/admin>
+
+`.env` is read automatically on start (`src/config.js`). It ships set up for
+`http://localhost:3000`; the four values marked PRODUCTION are the only ones to
+change when the shop goes on a real domain. A variable set in the shell wins
+over the file, so `PORT=4000 npm start` works for a one-off run.
+
+### Windows (Command Prompt or PowerShell)
+
+```bat
+cd C:\Users\you\Sharritech
+copy .env.example .env
+npm install
+npm run setup
+npm start
+```
+
+Then open <http://localhost:3000>. Two things worth knowing on Windows:
+
+* **PowerShell may refuse `npm`** with *"npm.ps1 cannot be loaded because
+  running scripts is disabled"*. Either use Command Prompt, or run
+  `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, or call
+  `npm.cmd install`.
+* **`npm run setup` takes a few minutes the first time** — it imports 235
+  products and re-encodes their photos to WebP. It prints a line per category
+  so you can see it working.
+
+`Ctrl+C` stops the server. To start it again later, only `npm start` is needed.
 
 On the **first start** the server creates the first admin account and prints
 the credentials in the terminal, once:
@@ -52,10 +83,12 @@ the credentials in the terminal, once:
 ================================================================
 ```
 
-You are forced to change that password on first login.
+You are forced to change that password on first login. If you would rather
+choose it yourself, put it in `.env` as `ADMIN_PASSWORD` **before the first
+start** — it is only read when the first admin is created.
 
-> Lost the password? Run `npm run admin:reset` on the server. It prints a new
-> one and invalidates every existing session.
+> Lost the password? Run `npm run admin:reset`. It prints a new one and
+> invalidates every existing session.
 
 ---
 
@@ -107,7 +140,7 @@ tests/                 Automated test suite
 | `npm run optimize` | Re-generate WebP images + thumbnails |
 | `npm run admin:reset` | Reset the admin password, print a new one |
 | `npm run backup` | Copy `store.json` + `uploads/` into `backups/` |
-| `npm test` | Run the suite (181 tests, JSON backend) |
+| `npm test` | Run the suite (500+ tests, JSON backend) |
 | `npm run test:sqlite` | Run the same suite on SQLite |
 | `npm run test:coverage` | Suite plus a per-file coverage table |
 | `npm run test:audit` | Crawl every page, check links/images/headings |

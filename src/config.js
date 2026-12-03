@@ -5,9 +5,46 @@
  * See .env.example for the full list.
  */
 
+const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
+
+/**
+ * Read `.env` before anything is configured.
+ *
+ * `.env.example` described every setting and the README said "copy it to .env",
+ * but nothing ever read that file: without a process manager injecting the
+ * variables, a local run silently used the defaults and a production run could
+ * start without its real configuration. Node's own loader is used so there is
+ * no dependency, and it does not override a variable that is already set —
+ * `PORT=4000 npm start` still beats the file, which is what a one-off run
+ * expects. A missing .env is normal and not an error.
+ */
+(function loadEnvFile() {
+  const file = path.join(ROOT, '.env');
+  try {
+    if (!fs.existsSync(file)) return;
+    if (typeof process.loadEnvFile === 'function') {
+      process.loadEnvFile(file);
+      return;
+    }
+    /* Node 20.6–20.11: loadEnvFile exists from 20.12, so parse it by hand.
+       Deliberately small: KEY=value, # comments, optional quotes. */
+    const text = fs.readFileSync(file, 'utf8');
+    for (const line of text.split(/\r?\n/)) {
+      const match = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/.exec(line);
+      if (!match || line.trim().startsWith('#')) continue;
+      const [, key, rawValue] = match;
+      if (process.env[key] !== undefined) continue;
+      process.env[key] = rawValue.replace(/^(['"])(.*)\1$/, '$2').replace(/\s+#.*$/, '');
+    }
+  } catch {
+    /* A malformed .env must not stop the server: the defaults are safe and the
+       alternative is a shop that will not boot because of one stray character. */
+  }
+})();
+
 const NODE_ENV = process.env.NODE_ENV || 'development';
 const IS_PROD = NODE_ENV === 'production';
 
