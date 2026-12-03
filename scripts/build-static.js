@@ -85,18 +85,39 @@ function rewriteUrls(html, locale = 'sq') {
   const prefix = BASE; // '' when exporting for a real server or custom domain
   let staticFormId = 0;
 
-  // Language switcher links: on a static host, point them at the sibling file
-  // for that language instead of a ?lang= query nothing can read.
+  /* Every attribute that holds a URL a script may later follow, not just the
+     hrefs a browser follows on click. A list here was quietly wrong twice: a
+     saved German product reopened in Albanian, and the fifth comparison item
+     redirected to a route the static host does not serve. Naming the attributes
+     once, and adding the ones this site actually uses, is cheaper than finding
+     the next one in production.
+
+     Language switcher links: on a static host, point them at the sibling file
+     for that language instead of a ?lang= query nothing can read. */
+  const URL_ATTRS = 'href|src|action|data-url|data-image|data-share-url|data-compare-url';
+  /* Only the quoted value is rewritten. An earlier version also matched the
+     tail of the tag, and because a product page has several data-* attributes
+     inside one <button>, a match on data-url ran on past its own closing quote
+     and consumed the data-compare-url after it — the header link swallowed the
+     toolbar, the toolbar swallowed itself. A lookahead for the closing quote
+     keeps every value an island. */
   const localeLinks = (markup) =>
     markup.replace(
-      /(<a\s[^>]*href=")([^"]*?)(\?lang=(sq|en|de))("[^>]*>)/g,
-      (whole, before, path, query, locale, after) => {
+      /* The whole quoted value, so that a second query parameter is kept:
+         "/produkte?lang=de&sort=newest" has to become
+         "/produkte-de.html?sort=newest", not "/produkte-de.html". */
+      new RegExp(`((?:${URL_ATTRS})=")([^"?#]*)([^"]*?)([?&]lang=(sq|en|de))&?([^"]*)(?=")`, 'g'),
+      (whole, before, path, middle, query, locale, after) => {
         // "/" or "/Sharritech/" (the home page) becomes index[-xx].html
         let base = path.replace(/-[a-z]{2}\.html$/, '.html');
         if (base === '' || base.endsWith('/')) base = `${base}index.html`;
         const target =
           locale === 'sq' ? base : base.replace(/\.html$/, '') + `-${locale}.html`;
-        return `${before}${target}${after}`;
+        /* Whatever followed the language — a sort order, a search term — is
+           still a query this page's own file shows correctly, so it survives as
+           a normal query string on the sibling file. */
+        const rest = `${middle}${after}`.replace(/^&+|&+$/g, '');
+        return `${before}${target}${rest ? `?${rest}` : ''}`;
       }
     );
 
@@ -110,8 +131,12 @@ function rewriteUrls(html, locale = 'sq') {
       const id = staticFormId++;
       return `<form${attrs} method="get" data-static-contact="${id}"`;
     })
-    // links and asset references
-    .replace(/(href|src|action)="\/([^"]*)"/g, (match, attr, rest) => {
+    /* links and asset references
+       data-url / data-image carry the same values for scripts (the saved-items
+       heart, the wishlist grid), so a static export has to move them with the
+       rest. Left alone they would point at /produkt/… with no .html and at the
+       server's /uploads/ path, which a static host does not serve. */
+    .replace(new RegExp(`(${URL_ATTRS})="/([^"]*)"`, 'g'), (match, attr, rest) => {
       // already absolute (protocol-relative) — leave alone
       if (rest.startsWith('/')) return match;
 
@@ -304,6 +329,13 @@ async function main() {
     await exportPage('/produkte', 'produkte.html', 'perPage=400');
     await exportPage('/kontakt', 'kontakt.html');
     await exportPage('/rreth-nesh', 'rreth-nesh.html');
+    /* Saved items is a shell that site.js fills from the visitor's own browser
+       storage. Exporting it keeps the header's heart link from 404ing on the
+       static host; the list itself is still built client-side. */
+    await exportPage('/te-preferuar', 'te-preferuar.html');
+    /* Same shell pattern as the saved items: the table is built from the
+       visitor's own list. */
+    await exportPage('/krahaso', 'krahaso.html');
 
     for (const category of categories) {
       await exportPage(`/kategoria/${category.slug}`, `kategoria/${category.slug}.html`, 'perPage=400');

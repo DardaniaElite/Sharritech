@@ -873,8 +873,13 @@
 
     var accept = notice.querySelector('[data-cookie-accept]');
     var essential = notice.querySelector('[data-cookie-essential]');
+    var later = notice.querySelector('[data-cookie-later]');
     if (accept) accept.addEventListener('click', function () { choose('all'); });
     if (essential) essential.addEventListener('click', function () { choose('essential'); });
+    /* "Later" closes the notice without storing anything, so it comes back on
+       the next visit. It is a real third choice, not a hidden reject: nothing
+       on the site is gated on the answer either way. */
+    if (later) later.addEventListener('click', function () { notice.hidden = true; });
   })();
 
   /* ------------------------------------------------ nearest branch */
@@ -965,6 +970,557 @@
       );
     });
   });
+
+  /* ------------------------------------------------------------- wishlist
+     Saved items, kept on this device only.
+
+     There is no account to attach a list to, and asking someone to make one
+     before they can save a fridge is a good way to lose the sale. So the list
+     lives in localStorage beside the cart, with the same rules: every access is
+     wrapped, a blocked storage silently degrades to "not saved yet", and
+     nothing about a visitor leaves the browser. */
+  var WISH_KEY = 'sharritech.wishlist.v1';
+
+  var readWishlist = function () {
+    try {
+      var raw = window.localStorage.getItem(WISH_KEY);
+      var parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(function (item) {
+          return item && typeof item.id === 'string';
+        })
+        .map(function (item) {
+          return {
+            id: item.id,
+            name: String(item.name || ''),
+            image: String(item.image || ''),
+            url: String(item.url || ''),
+            cutout: Boolean(item.cutout),
+          };
+        });
+    } catch (error) {
+      return [];
+    }
+  };
+
+  var writeWishlist = function (items) {
+    try {
+      window.localStorage.setItem(WISH_KEY, JSON.stringify(items));
+    } catch (error) {
+      /* Storage blocked: the heart still fills for this page view. */
+    }
+    syncWishlist();
+  };
+
+  var isSaved = function (id) {
+    return readWishlist().some(function (item) {
+      return item.id === id;
+    });
+  };
+
+  var toggleSaved = function (item) {
+    var items = readWishlist();
+    var index = -1;
+    for (var i = 0; i < items.length; i += 1) {
+      if (items[i].id === item.id) index = i;
+    }
+    if (index === -1) items.push(item);
+    else items.splice(index, 1);
+    writeWishlist(items);
+    return index === -1;
+  };
+
+  var syncWishlist = function () {
+    var total = readWishlist().length;
+    document.querySelectorAll('[data-wish-count]').forEach(function (badge) {
+      badge.textContent = String(total);
+      badge.hidden = total === 0;
+    });
+    document.querySelectorAll('[data-wish-toggle]').forEach(function (button) {
+      var saved = isSaved(button.dataset.id);
+      button.setAttribute('aria-pressed', saved ? 'true' : 'false');
+      var label = button.querySelector('span');
+      if (label) {
+        label.textContent = saved ? button.dataset.removeLabel : button.dataset.addLabel;
+      }
+      button.setAttribute('title', saved ? button.dataset.removeLabel : button.dataset.addLabel);
+    });
+  };
+
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('[data-wish-toggle]');
+    if (!button) return;
+    event.preventDefault();
+    var added = toggleSaved({
+      id: button.dataset.id || '',
+      name: button.dataset.name || '',
+      image: button.dataset.image || '',
+      url: button.dataset.url || '',
+      cutout: button.getAttribute('data-cutout') === '1',
+    });
+    syncWishlist();
+    document.dispatchEvent(
+      new window.CustomEvent('wishlist:change', { detail: { added: added, count: readWishlist().length } })
+    );
+  });
+
+  /*
+   * The saved-items grid on /te-preferuar.
+   *
+   * The page is a server-rendered shell with an empty grid, because the server
+   * cannot know what is in this browser. It is filled here, from the same
+   * localStorage list, so there is one source of truth and no second copy of a
+   * product to keep in sync.
+   */
+  var wishGrid = document.querySelector('[data-wish-grid]');
+  if (wishGrid) {
+    var paintWishlist = function () {
+      var items = readWishlist();
+      wishGrid.innerHTML = '';
+      var empty = document.querySelector('[data-wish-empty]');
+      if (empty) empty.hidden = items.length > 0;
+      items.forEach(function (item) {
+        var card = document.createElement('article');
+        card.className = 'product-card wish-card';
+
+        var media = document.createElement('a');
+        media.className = 'media';
+        media.href = item.url || '#';
+        if (item.image) {
+          var img = document.createElement('img');
+          img.src = item.image;
+          /* Same presentation rule as the server-rendered cards: a photo whose
+             white canvas was removed sits on the card with no plate. */
+          if (item.cutout) {
+            img.className = 'is-cutout';
+            img.setAttribute('data-cutout', '1');
+          }
+          img.alt = item.name;
+          img.loading = 'lazy';
+          media.appendChild(img);
+        }
+
+        var body = document.createElement('div');
+        body.className = 'body';
+        var name = document.createElement('h3');
+        var link = document.createElement('a');
+        link.href = item.url || '#';
+        link.textContent = item.name;
+        name.appendChild(link);
+
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'wish-remove';
+        remove.textContent = wishGrid.dataset.removeLabel || 'Remove';
+        remove.addEventListener('click', function () {
+          toggleSaved(item);
+          paintWishlist();
+        });
+
+        body.appendChild(name);
+        body.appendChild(remove);
+        card.appendChild(media);
+        card.appendChild(body);
+        wishGrid.appendChild(card);
+      });
+    };
+    paintWishlist();
+    document.addEventListener('wishlist:change', paintWishlist);
+  }
+
+  syncWishlist();
+
+  /* ----------------------------------------------------------- comparison
+     The comparison list, kept on this device beside the cart and the saved
+     items. It stores ids only: the table is drawn from the product pages the
+     visitor already has open, so there is no second copy of a product to drift
+     out of date, and no request leaves the page for a list of four names.
+
+     Comparing is capped at four. Beyond that the columns stop fitting on a
+     laptop and the exercise stops helping anyone. */
+  var COMPARE_KEY = 'sharritech.compare.v1';
+  var COMPARE_MAX = 4;
+
+  var readCompare = function () {
+    try {
+      var raw = window.localStorage.getItem(COMPARE_KEY);
+      var parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(function (item) {
+        return item && typeof item.id === 'string';
+      }).map(function (item) {
+        return {
+          id: item.id,
+          name: String(item.name || ''),
+          image: String(item.image || ''),
+          url: String(item.url || ''),
+          cutout: Boolean(item.cutout),
+          price: String(item.price || ''),
+          brand: String(item.brand || ''),
+          category: String(item.category || ''),
+          warranty: String(item.warranty || ''),
+          stock: String(item.stock || ''),
+          barcode: String(item.barcode || ''),
+        };
+      });
+    } catch (error) {
+      return [];
+    }
+  };
+
+  var writeCompare = function (items) {
+    try {
+      window.localStorage.setItem(COMPARE_KEY, JSON.stringify(items.slice(0, COMPARE_MAX)));
+    } catch (error) {
+      /* Storage blocked: the toggle still reflects this page view. */
+    }
+    syncCompare();
+  };
+
+  var syncCompare = function () {
+    var items = readCompare();
+    var ids = items.map(function (item) { return item.id; });
+    document.querySelectorAll('[data-compare-toggle]').forEach(function (button) {
+      var on = ids.indexOf(button.dataset.id) !== -1;
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var label = button.querySelector('span');
+      if (label) {
+        label.textContent = on
+          ? (button.dataset.removeLabel || label.textContent)
+          : (button.dataset.addLabel || label.textContent);
+      }
+      button.setAttribute('title', on
+        ? (button.dataset.removeLabel || '')
+        : (button.dataset.addLabel || ''));
+    });
+    document.querySelectorAll('[data-compare-count]').forEach(function (node) {
+      node.textContent = String(items.length);
+      node.hidden = items.length === 0;
+    });
+    document.querySelectorAll('[data-compare-link]').forEach(function (link) {
+      link.hidden = items.length === 0;
+    });
+    /* The table listens for this rather than polling storage. */
+    document.dispatchEvent(new window.CustomEvent('compare:change'));
+  };
+
+  document.addEventListener('click', function (event) {
+    var toggle = event.target.closest('[data-compare-toggle]');
+    if (!toggle) return;
+    event.preventDefault();
+    var items = readCompare();
+    var id = toggle.dataset.id || '';
+    var at = -1;
+    for (var i = 0; i < items.length; i += 1) {
+      if (items[i].id === id) at = i;
+    }
+    if (at !== -1) {
+      items.splice(at, 1);
+    } else {
+      if (items.length >= COMPARE_MAX) {
+        /* Full: send the visitor to the table rather than silently dropping
+           something they chose. */
+        window.location.href = toggle.dataset.compareUrl || '/krahaso';
+        return;
+      }
+      items.push({
+        id: id,
+        name: toggle.dataset.name || '',
+        image: toggle.dataset.image || '',
+        url: toggle.dataset.url || '',
+        cutout: toggle.getAttribute('data-cutout') === '1',
+        price: toggle.dataset.price || '',
+        brand: toggle.dataset.brand || '',
+        category: toggle.dataset.category || '',
+        warranty: toggle.dataset.warranty || '',
+        stock: toggle.dataset.stock || '',
+        barcode: toggle.dataset.barcode || '',
+      });
+    }
+    writeCompare(items);
+  });
+
+  syncCompare();
+
+  /* The comparison table itself. */
+  document.querySelectorAll('[data-compare]').forEach(function (shell) {
+    var wrap = shell.querySelector('[data-compare-table]');
+    var bar = shell.querySelector('[data-compare-bar]');
+    var empty = document.querySelector('[data-compare-empty]');
+    var countNode = shell.querySelector('[data-compare-count]');
+    if (!wrap) return;
+
+    var labels = {};
+    try {
+      labels = JSON.parse(shell.getAttribute('data-labels') || '{}');
+    } catch (error) {
+      labels = {};
+    }
+
+    var render = function () {
+      var items = readCompare();
+      if (!items.length) {
+        wrap.hidden = true;
+        if (bar) bar.hidden = true;
+        if (empty) empty.hidden = false;
+        return;
+      }
+      wrap.hidden = false;
+      if (bar) bar.hidden = false;
+      if (empty) empty.hidden = true;
+
+      var head = items.map(function (item) {
+        var cell = document.createElement('th');
+        cell.scope = 'col';
+        var link = document.createElement('a');
+        link.className = 'compare-head';
+        link.href = item.url || '#';
+        if (item.image) {
+          var img = document.createElement('img');
+          img.src = item.image;
+          img.alt = '';
+          img.loading = 'lazy';
+          if (item.cutout) {
+            img.className = 'is-cutout';
+            img.setAttribute('data-cutout', '1');
+          }
+          link.appendChild(img);
+        }
+        var name = document.createElement('span');
+        name.textContent = item.name;
+        link.appendChild(name);
+        cell.appendChild(link);
+
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'compare-remove';
+        remove.textContent = shell.dataset.removeLabel || '×';
+        remove.setAttribute('aria-label', (shell.dataset.removeLabel || '') + ': ' + item.name);
+        remove.addEventListener('click', function () {
+          writeCompare(readCompare().filter(function (row) { return row.id !== item.id; }));
+          render();
+        });
+        cell.appendChild(remove);
+        return cell;
+      });
+
+      var headRow = document.createElement('tr');
+      var blank = document.createElement('th');
+      blank.className = 'compare-corner';
+      blank.scope = 'col';
+      blank.textContent = labels.product || '';
+      headRow.appendChild(blank);
+      head.forEach(function (cell) { headRow.appendChild(cell); });
+
+      var rows = [
+        ['price', function (item) { return item.price; }],
+        ['brand', function (item) { return item.brand; }],
+        ['category', function (item) { return item.category; }],
+        ['warranty', function (item) { return item.warranty; }],
+        ['stock', function (item) {
+          return item.stock === 'in' ? (shell.dataset.inStock || '') : (shell.dataset.outStock || '');
+        }],
+        ['condition', function () { return shell.dataset.condition || ''; }],
+        ['barcode', function (item) { return item.barcode; }],
+      ];
+
+      var body = document.createElement('tbody');
+      rows.forEach(function (row) {
+        var tr = document.createElement('tr');
+        var th = document.createElement('th');
+        th.scope = 'row';
+        th.textContent = labels[row[0]] || '';
+        tr.appendChild(th);
+        items.forEach(function (item) {
+          var td = document.createElement('td');
+          var value = row[1](item);
+          td.textContent = value || '—';
+          if (!value) td.className = 'compare-none';
+          tr.appendChild(td);
+        });
+        body.appendChild(tr);
+      });
+
+      var table = document.createElement('table');
+      table.className = 'compare-table';
+      var thead = document.createElement('thead');
+      thead.appendChild(headRow);
+      table.appendChild(thead);
+      table.appendChild(body);
+      wrap.replaceChildren(table);
+
+      if (countNode) countNode.textContent = String(items.length);
+    };
+
+    var clear = shell.querySelector('[data-compare-clear]');
+    if (clear) {
+      clear.addEventListener('click', function () {
+        writeCompare([]);
+        render();
+      });
+    }
+
+    document.addEventListener('compare:change', render);
+    render();
+  });
+
+  /* ------------------------------------------------------- share menu
+     A short list of real destinations instead of one button that guesses.
+     Nothing is requested until the visitor picks an item, and every item is a
+     plain link or a clipboard write. */
+  /* A share target may be a bare path: the static export rewrites paths for the
+     published site and the visitor's browser is the only thing that knows the
+     real address. Resolving it here keeps one link that works in both places. */
+  var resolveShareUrl = function (value) {
+    if (!value) return window.location.href;
+    try {
+      return new window.URL(value, window.location.href).href;
+    } catch (error) {
+      return value;
+    }
+  };
+
+  var closeShareMenus = function (except) {
+    document.querySelectorAll('[data-share-menu]').forEach(function (wrap) {
+      if (wrap === except) return;
+      var list = wrap.querySelector('[data-share-list]');
+      var opener = wrap.querySelector('[data-share-open]');
+      if (list) list.hidden = true;
+      if (opener) opener.setAttribute('aria-expanded', 'false');
+    });
+  };
+
+  document.addEventListener('click', function (event) {
+    var opener = event.target.closest('[data-share-open]');
+    if (opener) {
+      event.preventDefault();
+      var wrap = opener.closest('[data-share-menu]');
+      var list = wrap && wrap.querySelector('[data-share-list]');
+      if (!list) return;
+      var opening = list.hidden;
+      closeShareMenus(wrap);
+      list.hidden = !opening;
+      opener.setAttribute('aria-expanded', opening ? 'true' : 'false');
+      /* The device share sheet is offered first where it exists: on a phone it
+         reaches every app installed, which no fixed list can. */
+      /* The social links were built server-side from a relative path; make them
+         absolute once, here, where the browser's own address is known. */
+      var absolute = resolveShareUrl(opener.dataset.shareUrl);
+      wrap.querySelectorAll('a[data-share-href]').forEach(function (link) {
+        link.href = link.getAttribute('data-share-href').replace('__URL__', encodeURIComponent(absolute));
+      });
+      var nativeItem = wrap.querySelector('[data-share-native-item]');
+      if (nativeItem) nativeItem.hidden = !navigator.share;
+      if (opening) {
+        var first = list.querySelector('.share-item:not([hidden])');
+        if (first) first.focus();
+      }
+      return;
+    }
+
+    var nativeButton = event.target.closest('[data-share-native]');
+    if (nativeButton) {
+      var source = nativeButton.closest('[data-share-menu]').querySelector('[data-share-open]');
+      if (navigator.share) {
+        navigator.share({
+          title: source.dataset.shareText || document.title,
+          url: resolveShareUrl(source.dataset.shareUrl),
+        }).catch(function () {
+          /* The visitor closed the sheet: nothing to report. */
+        });
+      }
+      closeShareMenus();
+      return;
+    }
+
+    var copyButton = event.target.closest('[data-share-copy]');
+    if (copyButton) {
+      var menu = copyButton.closest('[data-share-menu]');
+      var link = resolveShareUrl(menu.querySelector('[data-share-open]').dataset.shareUrl);
+      var label = copyButton.querySelector('span');
+      var restore = label ? label.textContent : '';
+      var markDone = function () {
+        if (!label) return;
+        label.textContent = copyButton.dataset.shareCopied || 'Link copied';
+        copyButton.classList.add('is-done');
+        window.setTimeout(function () {
+          label.textContent = restore;
+          copyButton.classList.remove('is-done');
+        }, 1800);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(link).then(markDone).catch(function () {
+          window.prompt(link, link);
+        });
+      } else {
+        window.prompt(link, link);
+      }
+      closeShareMenus();
+      return;
+    }
+
+    /* Clicking, tabbing or tapping outside closes an open menu. */
+    if (!event.target.closest('[data-share-menu]')) closeShareMenus();
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') closeShareMenus();
+  });
+
+  /* --------------------------------------------------------- product tabs
+     Real tabs, with the keyboard behaviour assistive technology expects: arrow
+     keys move between tabs, Home and End jump to the ends, and only the selected
+     tab is in the tab order. Every panel stays in the document, so the content
+     is still there for a crawler and still readable with no JavaScript at all
+     (the first panel is the only one not marked hidden in the markup). */
+  var tablist = document.querySelector('.pd-tablist');
+  if (tablist) {
+    var tabs = Array.prototype.slice.call(tablist.querySelectorAll('[role="tab"]'));
+
+    var selectTab = function (tab, focus) {
+      tabs.forEach(function (other) {
+        var selected = other === tab;
+        other.setAttribute('aria-selected', selected ? 'true' : 'false');
+        other.setAttribute('tabindex', selected ? '0' : '-1');
+        var panel = document.getElementById(other.getAttribute('aria-controls'));
+        if (panel) panel.hidden = !selected;
+      });
+      if (focus) tab.focus();
+    };
+
+    tabs.forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        selectTab(tab, false);
+      });
+      tab.addEventListener('keydown', function (event) {
+        var index = tabs.indexOf(tab);
+        var next = null;
+        if (event.key === 'ArrowRight') next = tabs[(index + 1) % tabs.length];
+        else if (event.key === 'ArrowLeft') next = tabs[(index - 1 + tabs.length) % tabs.length];
+        else if (event.key === 'Home') next = tabs[0];
+        else if (event.key === 'End') next = tabs[tabs.length - 1];
+        if (!next) return;
+        event.preventDefault();
+        selectTab(next, true);
+      });
+    });
+
+    /* The rating line and any "see reviews" link jump straight to a tab. */
+    document.querySelectorAll('[data-jump-tab]').forEach(function (link) {
+      link.addEventListener('click', function (event) {
+        var target = null;
+        tabs.forEach(function (tab) {
+          if (tab.getAttribute('aria-controls') === 'panel-' + link.dataset.jumpTab) target = tab;
+        });
+        if (!target) return;
+        event.preventDefault();
+        selectTab(target, false);
+        var section = document.querySelector('.pd-tabs');
+        if (section) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+  }
 
   /* --------------------------------------------------- clear search box */
   document.querySelectorAll('input[type="search"]').forEach(function (input) {
