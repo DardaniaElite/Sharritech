@@ -67,7 +67,11 @@ const TYPE = [
 
   /* A strict two-column grid. Every block states its own top edge so a change
      to one section cannot silently collide with the next. */
-  const W = 1292, H = 1180;
+  /* The sheet is a document, not a canvas. H is the lower of the two columns
+     plus a margin: the left column ends at the symbol paragraph (≈1260), the
+     right column at the lockup floor labels (SECTIONS.sizes + 238 = 1424). The
+     earlier 1700 left a third of the image empty; 1180 cut the lockup off. */
+  const W = 1292, H = 1470;
   const colL = 28, colR = 668, colW = 592;
 
   const SECTIONS = {
@@ -135,6 +139,14 @@ const TYPE = [
 
   /* Clearance box: the mark's height is the unit, clearance is 0.5h all round. */
   const CL = 196;
+
+  /* The lockup is drawn at its documented minimum width (124 px). Every one of
+     these numbers already exists elsewhere in this file or in wordmark.json —
+     the earlier version asserted "92 px" in three places and drew a 92-unit
+     tall symbol next to a label that said "lockup", which was neither. */
+  const wmS = (25.4 * 0.86) / wm.h;
+  const LOCKUP_UNITS = 35.8 + 25.4 * 0.52 + wm.w * wmS;   // ≈196.2 units
+  const lockupScale = 124 / LOCKUP_UNITS;
   const markAt = (scale) => `<g transform="scale(${scale})">
       <g transform="translate(${-1.6} ${-6})" fill="none" stroke="#0b1120" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M4 29 L11.4 16.6 L17.8 24.8 L27 10.4 L27 29"/>
@@ -151,7 +163,7 @@ const TYPE = [
     <text x="${CL + 28}" y="92" font-family="${FAM}" font-size="11" fill="#64748b">around the tagline too.</text>
     <text x="${CL + 28}" y="126" font-family="${FAM}" font-size="11" font-weight="600" fill="#0b1120">Minimum size</text>
     <text x="${CL + 28}" y="148" font-family="${FAM}" font-size="11" fill="#64748b">Symbol 16px high ·</text>
-    <text x="${CL + 28}" y="166" font-family="${FAM}" font-size="11" fill="#64748b">lockup 92px high.</text>
+    <text x="${CL + 28}" y="166" font-family="${FAM}" font-size="11" fill="#64748b">lockup 124px wide.</text>
     <text x="${CL + 28}" y="196" font-family="${FAM}" font-size="11" fill="#64748b">Below that the saddle</text>
     <text x="${CL + 28}" y="214" font-family="${FAM}" font-size="11" fill="#64748b">fills in and it becomes</text>
     <text x="${CL + 28}" y="232" font-family="${FAM}" font-size="11" fill="#64748b">an M.</text>
@@ -187,7 +199,7 @@ const TYPE = [
         </g>
       </g>
     </g>
-    <text x="0" y="222" font-family="${FAM}" font-size="11" fill="#465873">92 px wide — the lockup floor</text>
+    <text x="0" y="222" font-family="${FAM}" font-size="11" fill="#465873">124 px wide — the lockup floor</text>
     <text x="0" y="238" font-family="${FAM}" font-size="11" fill="#94a3b8">below this, use the symbol alone</text>
   </g>`;
 

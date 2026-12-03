@@ -93,8 +93,9 @@ renders identically everywhere and cannot fall back to a system font.
 
 - **Clear space** — 0.5 × symbol height on all four sides, including around the
   tagline. Nothing enters that box.
-- **Minimum size** — symbol 16 px high; full lockup 92 px high. Below that the
-  saddle fills in and the mark becomes an M.
+- **Minimum size** — symbol 16 px high, which puts the lockup at 124 px wide
+  (the lockup is 7.72 × the symbol's height; 16 × 7.72 ≈ 124). Below 16 px the
+  saddle fills in and the mark starts to read as an M.
 - **Colour** — the ridge is always ink or white. The crossbar is the only element
   allowed to be the accent. Never two accents, never a gradient.
 - **Backgrounds** — graphite or white. On photography, use the white lockup and
