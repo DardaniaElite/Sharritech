@@ -113,15 +113,25 @@ describe('image optimisation', () => {
     const result = await image.optimizeBuffer(await sampleImage({ width: 1200, height: 400 }), 'test-square');
     const meta = await sharp(path.join(process.env.UPLOAD_DIR, 'test-square.webp')).metadata();
     assert.equal(meta.width, meta.height, 'wide source still produces a square canvas');
-    assert.ok(meta.width <= 1400);
+    assert.ok(meta.width <= image.MAX_W);
     assert.ok(fs.existsSync(path.join(process.env.UPLOAD_DIR, 'test-square-t.webp')));
   });
 
-  test('never exceeds the 1400px cap', async () => {
+  test('never exceeds the canvas ceiling', async () => {
     const big = await sampleImage({ width: 2600, height: 2400 });
     await image.optimizeBuffer(big, 'test-big');
     const meta = await sharp(path.join(process.env.UPLOAD_DIR, 'test-big.webp')).metadata();
-    assert.ok(meta.width <= 1400 && meta.height <= 1400);
+    assert.ok(meta.width <= image.MAX_W && meta.height <= image.MAX_H);
+  });
+
+  test('a large source keeps its detail instead of being cut to the old size', async () => {
+    /* The catalogue was built while every photo was 1400px wide, so 1400 was
+       the ceiling. Larger replacement photos would have been crushed back down
+       to it — more bytes downloaded, no more detail shown. */
+    const big = await sampleImage({ width: 2400, height: 2400 });
+    await image.optimizeBuffer(big, 'test-large');
+    const meta = await sharp(path.join(process.env.UPLOAD_DIR, 'test-large.webp')).metadata();
+    assert.ok(meta.width > 1400, `a 2400px source came out at ${meta.width}px`);
   });
 
   test('refuses a buffer that is not an image', async () => {

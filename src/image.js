@@ -22,8 +22,10 @@ const sharp = require('sharp');
 const config = require('./config');
 const imagemodel = require('./imagemodel');
 
-const MAX_W = 1400;
-const MAX_H = 1400;
+/* Matches the framing canvas. Anything smaller here would quietly undo the
+   larger canvas in imagemodel.js. */
+const MAX_W = 2000;
+const MAX_H = 2000;
 const THUMB_W = 520;
 const QUALITY = 82;
 

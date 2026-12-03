@@ -12,7 +12,30 @@
 
 const sharp = require('sharp');
 
-const CANVAS = 1400; // largest square canvas
+/**
+ * Largest square canvas.
+ *
+ * 1400 was the cap while every source photo was itself 1400px wide: a bigger
+ * canvas could only invent detail. Now that replacement photos arrive at 2000px
+ * and above, the cap is what would throw that detail away — sharp does the
+ * downscale, so a 2052px source lands at 2000 rather than being crushed to 1400
+ * and then upscaled again by the browser on a high-density screen.
+ *
+ * Products whose sources are still small keep their own canvas: it is sized from
+ * the subject (see below), so nothing is enlarged to reach this.
+ */
+const CANVAS = 2000;
+
+/**
+ * The canvas the catalogue was built at before larger sources arrived.
+ *
+ * Enlargement is measured against this, not against CANVAS. A source at or above
+ * it gains nothing from being stretched — it already has the detail — while a
+ * genuinely small source still gets the up-to-2x it always had. Without this
+ * distinction, raising the ceiling quietly upscaled every 1400px photo in the
+ * catalogue to 2000: more pixels, no more detail, slightly softer.
+ */
+const BASE_CANVAS = 1400;
 const MIN_CANVAS = 360; // smallest canvas worth writing
 const UPSCALE = 2; // how far a small source may be enlarged to fill its frame
 /**
@@ -152,19 +175,29 @@ async function normalize(buffer) {
    */
   const longestSide = Math.max(subW, subH);
 
-  // Allow a little upscaling so small sources still fill the frame, but cap it
-  // so we never invent detail that is not there. This has to be decided BEFORE
-  // the canvas size: measuring only the subject made a 100x100 source blow up
-  // into a 600x600 canvas, which left the product a tiny speck with its shadow
-  // floating underneath.
+  /**
+   * How much this subject may be enlarged.
+   *
+   * A small source still gets to fill its frame, but it must not be blown up to
+   * the canvas ceiling: a 1400px photo stretched to a 2000px canvas is the same
+   * bytes with more pixels, which reads as soft, not as sharp. Raising CANVAS
+   * for the sake of the new 2000px+ photos would otherwise have quietly made
+   * every small photo worse — plenty of the older catalogue is exactly that
+   * size. So the headroom is now the source's own detail, capped by the ceiling.
+   */
+  const upscaleCap = Math.max(1, Math.min(UPSCALE, BASE_CANVAS / longestSide));
+
+  // This has to be decided BEFORE the canvas size: measuring only the subject
+  // made a 100x100 source blow up into a 600x600 canvas, which left the product
+  // a tiny speck with its shadow floating underneath.
   const canvas = Math.min(
     CANVAS,
-    Math.max(MIN_CANVAS, Math.round((longestSide * UPSCALE) / (1 - MARGIN * 2)))
+    Math.max(MIN_CANVAS, Math.round((longestSide * upscaleCap) / (1 - MARGIN * 2)))
   );
   const inner = Math.round(canvas * (1 - MARGIN * 2));
 
   // The real scale: whatever fits the canvas, capped so nothing is invented.
-  const fit = Math.min(inner / subW, inner / subH, UPSCALE);
+  const fit = Math.min(inner / subW, inner / subH, upscaleCap);
   const drawW = Math.max(1, Math.round(subW * fit));
   const drawH = Math.max(1, Math.round(subH * fit));
 
@@ -238,6 +271,7 @@ async function normalize(buffer) {
 module.exports = {
   normalize,
   CANVAS,
+  BASE_CANVAS,
   MIN_CANVAS,
   MARGIN,
   THUMB,
