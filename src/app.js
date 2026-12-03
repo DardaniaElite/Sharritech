@@ -132,6 +132,15 @@ function createApp() {
       },
     })
   );
+  /* One image that is part of the page rather than content the shop uploads:
+     the hero strip. It lives in public/ beside the favicon, and is served the
+     same way — a long cache, because its name changes when it changes. */
+  app.get('/hero-products.webp', (req, res) => {
+    res.type('image/webp').set('Cache-Control', 'public, max-age=2592000').sendFile(
+      path.join(config.root, 'public', 'hero-products.webp')
+    );
+  });
+
   app.get('/favicon.svg', (req, res) => {
     res.type('image/svg+xml').set('Cache-Control', 'public, max-age=604800').send(
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#234fd0"/><text x="32" y="43" font-family="system-ui,sans-serif" font-size="28" font-weight="800" fill="#fff" text-anchor="middle">ST</text></svg>`

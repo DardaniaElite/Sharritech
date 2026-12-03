@@ -127,9 +127,21 @@ function rewriteUrls(html, locale = 'sq') {
        after filling in the enquiry form and pressing Send. The feedback form is
        therefore not submitted at all; a notice points at the phone and email
        that actually work, and js/site.js turns Send into a mailto: draft. */
-    .replace(/<form([^>]*?)\bmethod="post"/gi, (match, attrs) => {
+    /* The whole opening tag is matched, then `action` is dropped from it. The
+       action is what turned a GET into a search ("the form now submits, so it
+       must be a search box"), and a form is not identifiable from the attributes
+       that happen to precede method="post" — the checkout form carries
+       data-checkout-form at the end of the tag. */
+    .replace(/<form\b[^>]*>/gi, (tag) => {
+      if (!/\bmethod="post"/i.test(tag)) return tag;
       const id = staticFormId++;
-      return `<form${attrs} method="get" data-static-contact="${id}"`;
+      const stripped = tag.replace(/\s+action="[^"]*"/i, '').replace(/\bmethod="post"/i, 'method="get"');
+      /* The checkout form has somewhere real to go: site.js turns Send into an
+         order email. The enquiry form does not, so it gets the notice instead. */
+      if (/data-checkout-form/.test(tag)) {
+        return stripped.replace(/>$/, ' data-static-checkout>');
+      }
+      return stripped.replace(/>$/, ` data-static-contact="${id}">`);
     })
     /* links and asset references
        data-url / data-image carry the same values for scripts (the saved-items
@@ -205,6 +217,16 @@ function rewriteUrls(html, locale = 'sq') {
     .replace(
       /(<form[^>]*data-static-contact="(\d+)"[^>]*>)/g,
       (match, tag) => `${tag}<p class="static-notice" role="status">${staticNotice(locale)}</p>`
+    )
+    /* An order form is different: site.js turns Send into an email to the shop,
+       so the notice must not say the form goes nowhere. It explains where the
+       order is about to go instead. */
+    .replace(
+      /(<form[^>]*data-static-checkout[^>]*>)/g,
+      (match, tag) =>
+        `${tag.replace('data-static-checkout', 'data-static-checkout data-shop-email="' +
+          escapeHtml(SHOP_EMAIL) + '"')}` +
+        `<p class="static-notice" role="status">${checkoutNotice(locale)}</p>`
     );
 }
 
@@ -215,6 +237,25 @@ function rewriteUrls(html, locale = 'sq') {
  * press Send into a 405. The phone number and email are the real contact routes
  * on this deployment, and both are already on the same page.
  */
+/** Where an order goes from a static host: the shop's own inbox. */
+const SHOP_EMAIL = 'info@sharritech.com';
+
+/**
+ * The order form's notice on a static host.
+ *
+ * Not the enquiry wording: this form does have somewhere to go. Pressing Send
+ * opens a mail draft addressed to the shop, with the lines and the visitor's
+ * details already in it.
+ */
+function checkoutNotice(locale) {
+  const text = {
+    sq: `Katalog statik: kur të dërgoni, hapet email-i juaj me porosinë të gatshme për ${SHOP_EMAIL}. Nëse preferoni, telefononi.`,
+    en: `Static catalogue: pressing Send opens your email app with the order ready to go to ${SHOP_EMAIL}. You can always phone instead.`,
+    de: `Statischer Katalog: Beim Senden öffnet sich Ihr E-Mail-Programm mit der fertigen Bestellung an ${SHOP_EMAIL}. Sie können auch einfach anrufen.`,
+  };
+  return escapeHtml(text[locale] || text.sq);
+}
+
 function staticNotice(locale) {
   const text = {
     sq: 'Kjo faqe është katalog statik: formulari nuk dërgohet. Na shkruani në info@sharritech.com ose telefononi.',
@@ -336,6 +377,15 @@ async function main() {
     /* Same shell pattern as the saved items: the table is built from the
        visitor's own list. */
     await exportPage('/krahaso', 'krahaso.html');
+    /* The cart is the one page the header links to from every other page, and
+       it is a client-side shell: the server renders an empty cart, js/site.js
+       fills it from storage. Without this file every "cart" link in the export
+       was a 404 — 781 of them. */
+    await exportPage('/shporta', 'shporta.html');
+    /* Checkout, for the same reason: the cart links to it. The build rewrites
+       its POST to a GET with a notice pointing at the phone number, because a
+       static host cannot take an order. */
+    await exportPage('/porosit', 'porosit.html');
 
     for (const category of categories) {
       await exportPage(`/kategoria/${category.slug}`, `kategoria/${category.slug}.html`, 'perPage=400');
@@ -397,10 +447,17 @@ async function main() {
     }
     console.log(`Photos verified: ${seen.size} referenced image(s) present`);
 
+
     copyDir(path.join(ROOT, 'public', 'css'), path.join(OUT, 'css'));
     copyDir(path.join(ROOT, 'public', 'js'), path.join(OUT, 'js'));
     copyDir(path.join(ROOT, 'public', 'fonts'), path.join(OUT, 'fonts'));
-    for (const file of ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'manifest.webmanifest']) {
+    for (const file of [
+      'favicon.ico',
+      'favicon.svg',
+      'apple-touch-icon.png',
+      'manifest.webmanifest',
+      'hero-products.webp',
+    ]) {
       const source = path.join(ROOT, 'public', file);
       if (fs.existsSync(source)) fs.copyFileSync(source, path.join(OUT, file));
     }
@@ -486,8 +543,12 @@ function checkLinks() {
     const html = fs.readFileSync(file, 'utf8');
     for (const match of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
       let url = match[1];
-      if (!url.startsWith(BASE) || !BASE) continue;
-      url = url.slice(BASE.length);
+      /* BASE is '' for a domain-root build, so the old guard `|| !BASE`
+         skipped every single link exactly when the site was being built for
+         its real address. The check now strips BASE only when there is one, and
+         verifies root-relative links in both cases. */
+      if (BASE && url.startsWith(BASE)) url = url.slice(BASE.length);
+      else if (!url.startsWith('/')) continue; // external or relative
       if (url.startsWith('//')) continue;
       const [target] = url.split(/[?#]/);
       const relative = path.relative(OUT, file);

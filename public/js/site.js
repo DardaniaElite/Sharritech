@@ -207,7 +207,18 @@
           return line && typeof line.id === 'string' && Number(line.qty) > 0;
         })
         .map(function (line) {
-          return { id: line.id, qty: Math.min(20, Math.trunc(Number(line.qty)) || 1) };
+          /* The descriptive fields are not the source of truth — the catalogue
+             lookup is — but they are what lets the cart still show something
+             when that lookup cannot run: a static host, or a phone with no
+             signal. Without them a saved cart rendered as empty. */
+          var kept = { id: line.id, qty: Math.min(20, Math.trunc(Number(line.qty)) || 1) };
+          if (line.name) kept.name = String(line.name);
+          if (line.price !== undefined && line.price !== null && line.price !== '') {
+            kept.price = Number(line.price);
+          }
+          if (line.image) kept.image = String(line.image);
+          if (line.url) kept.url = String(line.url);
+          return kept;
         });
     } catch (error) {
       return [];
@@ -243,14 +254,26 @@
     document.dispatchEvent(new window.CustomEvent('cart:change', { detail: { count: total } }));
   };
 
-  var addToCart = function (id, qty) {
+  var addToCart = function (id, qty, details) {
     var lines = readCart();
     var existing = null;
     for (var i = 0; i < lines.length; i += 1) {
       if (lines[i].id === id) existing = lines[i];
     }
-    if (existing) existing.qty = Math.min(20, existing.qty + qty);
-    else lines.push({ id: id, qty: Math.min(20, qty) });
+    var extra = details || {};
+    if (existing) {
+      existing.qty = Math.min(20, existing.qty + qty);
+      if (extra.name) existing.name = extra.name;
+    } else {
+      lines.push({
+        id: id,
+        qty: Math.min(20, qty),
+        name: extra.name || '',
+        price: extra.price === undefined ? null : extra.price,
+        image: extra.image || '',
+        url: extra.url || '',
+      });
+    }
     writeCart(lines);
   };
 
@@ -259,7 +282,7 @@
     var next = [];
     lines.forEach(function (line) {
       if (line.id !== id) next.push(line);
-      else if (qty > 0) next.push({ id: id, qty: Math.min(20, qty) });
+      else if (qty > 0) next.push(Object.assign({}, line, { qty: Math.min(20, qty) }));
     });
     writeCart(next);
   };
@@ -269,7 +292,12 @@
     var button = event.target.closest ? event.target.closest('[data-add-to-cart]') : null;
     if (!button) return;
     event.preventDefault();
-    addToCart(button.getAttribute('data-id'), 1);
+    addToCart(button.getAttribute('data-id'), 1, {
+      name: button.getAttribute('data-name') || '',
+      price: button.getAttribute('data-price'),
+      image: button.getAttribute('data-image') || '',
+      url: button.getAttribute('data-url') || window.location.pathname,
+    });
 
     /* Confirm in place: a silent add leaves the visitor unsure it worked. */
     var original = button.innerHTML;
@@ -333,12 +361,28 @@
     ).then(function (cache) {
       var rows = [];
       var subtotal = 0;
+      var staleCount = 0;
 
       lines.forEach(function (line) {
-        var product = cache[line.id];
-        if (!product) return;
-        var total = product.price * line.qty;
-        subtotal += total;
+        /* The lookup can fail — a static host has no /api/shporta, and a phone
+           in a lift has no network. Dropping the line then made a saved cart
+           look empty, which reads as "the shop lost my basket". The line is
+           kept from what was stored, with the price the visitor last saw, and
+           the note below says it needs confirming. */
+        var product = cache[line.id] || {
+          id: line.id,
+          slug: String(line.url || '').replace(/^.*\/produkt\//, '').replace(/\.html$/, ''),
+          name: line.name || '',
+          brand: '',
+          image: line.image || '',
+          price: line.price === undefined || line.price === null ? NaN : Number(line.price),
+        };
+        if (!product.name) return;
+        var priceKnown = !Number.isNaN(product.price);
+        var total = priceKnown ? product.price * line.qty : 0;
+        if (priceKnown) subtotal += total;
+        var totalText = priceKnown ? money(total) : '—';
+        if (!priceKnown) staleCount += 1;
 
         var row = document.createElement('li');
         row.className = 'cart-line';
@@ -356,7 +400,7 @@
           '</div>' +
           '</div>' +
           '<div class="cart-line-side">' +
-          '<b>' + money(total) + '</b>' +
+          '<b>' + totalText + '</b>' +
           '<button type="button" class="cart-remove" data-remove="' + product.id + '" aria-label="Hiq">×</button>' +
           '</div>';
         rows.push(row);
@@ -380,6 +424,10 @@
 
       var checkoutLink = root.querySelector('[data-cart-checkout]');
       if (checkoutLink) checkoutLink.hidden = !rows.length;
+
+      /* Say so, rather than showing a total that silently omits a product. */
+      var staleNote = root.querySelector('[data-cart-stale]');
+      if (staleNote) staleNote.hidden = staleCount === 0;
     });
   };
 
@@ -774,6 +822,61 @@
         encodeURIComponent(subject) +
         '&body=' +
         encodeURIComponent(body);
+    });
+  });
+
+  /* ---------------------------------------------------- static checkout
+     On a static host there is no server to take an order, so Send used to
+     reload the page. Rather than pretend, the order is turned into a message
+     the shop can actually act on: the lines, the total and the visitor's own
+     details, addressed to the shop's email. Nothing is sent without the visitor
+     pressing Send in their mail app, and the phone number stays visible for
+     anyone who would rather call. */
+  document.querySelectorAll('form[data-static-checkout]').forEach(function (form) {
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+
+      var value = function (name) {
+        var field = form.querySelector('[name="' + name + '"]');
+        return field ? String(field.value || '').trim() : '';
+      };
+      var email = form.getAttribute('data-shop-email') || 'info@sharritech.com';
+      var lang = document.documentElement.lang;
+
+      var lines = [];
+      try {
+        lines = readCart();
+      } catch (error) {
+        lines = [];
+      }
+
+      var lineText = lines.map(function (line) {
+        return `- ${line.name} x${line.qty}${line.price ? ` (${line.price})` : ''}`;
+      }).join('\n');
+
+      var body = [
+        lineText,
+        '',
+        form.querySelector('[data-checkout-total]')
+          ? `Total: ${form.querySelector('[data-checkout-total]').textContent.trim()}`
+          : '',
+        '',
+        value('name') ? `Name: ${value('name')}` : '',
+        value('phone') ? `Phone: ${value('phone')}` : '',
+        value('email') ? `Email: ${value('email')}` : '',
+        value('city') ? `City: ${value('city')}` : '',
+        value('address') ? `Address: ${value('address')}` : '',
+        value('note') ? `Note: ${value('note')}` : '',
+      ].filter(function (line) { return line !== ''; }).join('\n');
+
+      var subject = lang === 'en'
+        ? 'Order from the SharriTech website'
+        : lang === 'de'
+        ? 'Bestellung über die SharriTech-Website'
+        : 'Porosi nga faqja e SharriTech';
+
+      window.location.href =
+        `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
     });
   });
 

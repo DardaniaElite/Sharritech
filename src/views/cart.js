@@ -57,6 +57,17 @@ function cart({ locale }) {
               <a class="btn" href="/produkte${suffix}">${t(locale, 'cart.keepShopping')}</a>
             </div>
 
+            ${/* Shown only when a saved line could not be checked against the
+                 live catalogue: the line is still there, but its price is the
+                 last one the visitor saw, not a quote. */ ''}
+            <p class="cart-stale-note tiny muted" data-cart-stale hidden>
+              ${locale === 'de'
+                ? 'Einige Preise konnten nicht bestätigt werden. Wir prüfen sie bei Ihrer Bestellung.'
+                : locale === 'en'
+                ? 'Some prices could not be confirmed. We will check them with your order.'
+                : 'Disa çmime nuk u konfirmuan. I kontrollojmë me porosinë tuaj.'}
+            </p>
+
             <ul class="cart-lines" data-cart-lines hidden></ul>
           </div>
 

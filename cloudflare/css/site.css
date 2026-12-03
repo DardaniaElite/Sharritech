@@ -1087,6 +1087,16 @@ p { text-wrap: pretty; }
 .tool-btn[aria-pressed='true'] svg { fill: currentColor; }
 .tool-btn.is-done { color: var(--ok-600, #15803d); }
 
+/* A saved cart that could not be checked against the catalogue. Quiet, but
+   not hidden: it is the difference between "we are checking" and "we lost it". */
+.cart-stale-note {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--warn-500, #d97706);
+  background: var(--surface-2);
+  border-radius: var(--r-sm);
+}
+
 /* Comparison table.
    A real <table>, because that is what it is: screen readers announce the row
    and column headings, and a keyboard user can walk it cell by cell. On a phone
