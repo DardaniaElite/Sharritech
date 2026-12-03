@@ -921,6 +921,49 @@ router.post('/porosite/:id/fshi', async (req, res) => {
   res.redirect(303, '/admin/porosite');
 });
 
+
+/* --------------------------------------------------------------- reviews */
+
+/**
+ * Moderation for reviews left without an account.
+ *
+ * A review from a signed-in shopper publishes itself; one from the public form
+ * waits here. The owner can publish, reject or delete, and nothing else — no
+ * editing, because a review that the shop has rewritten is a testimonial, not a
+ * review. Rejecting keeps the row (so the same text cannot be resubmitted at
+ * once); deleting removes it.
+ */
+router.get('/vleresimet', (req, res) => {
+  const reviews = require('../store/reviews');
+  renderAdmin(req, res, views.reviewsPage, {
+    pending: reviews.pending(100),
+    pendingReviews: reviews.pendingCount(),
+  });
+});
+
+function reviewAction(action) {
+  return async (req, res) => {
+    const reviews = require('../store/reviews');
+    const result = await reviews.decide(req.params.id, action, viewUser(req).username);
+    setFlash(
+      res,
+      result.ok ? 'ok' : 'error',
+      result.ok
+        ? action === 'approve'
+          ? 'Vlerësimi u publikua.'
+          : action === 'reject'
+            ? 'Vlerësimi u refuzua.'
+            : 'Vlerësimi u fshi.'
+        : result.error
+    );
+    res.redirect(303, '/admin/vleresimet');
+  };
+}
+
+router.post('/vleresimet/:id/prano', reviewAction('approve'));
+router.post('/vleresimet/:id/refuzo', reviewAction('reject'));
+router.post('/vleresimet/:id/fshi', reviewAction('delete'));
+
 /* --------------------------------------------------------------- shifts */
 
 /**

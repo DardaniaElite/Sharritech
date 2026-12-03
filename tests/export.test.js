@@ -402,3 +402,46 @@ describe('static export: URL rewriting', () => {
     assert.equal(rewrite('<a href="/te-preferuar?lang=de">x</a>', 'de'), '<a href="/te-preferuar-de.html">x</a>');
   });
 });
+
+/**
+ * A review form in the static export.
+ *
+ * GitHub Pages answers a POST to a file with 405, so every POST form has to be
+ * rewritten. The review form used to fall through to the generic "enquiry"
+ * treatment, which meant a visitor filled in stars and a paragraph and then got
+ * an email draft addressed as a general enquiry — their rating was thrown away
+ * and the shop never saw it as a review. It now has its own destination.
+ */
+describe('export: the review form', () => {
+  const form = (extra) =>
+    `<form class="review-form" method="post" action="/produkt/x/vleresim#vleresime"${extra}>`;
+
+  test('is not left as a POST that a static host would reject', () => {
+    const out = rewrite(form(''));
+    assert.doesNotMatch(out, /method="post"/i, 'the review form still posts');
+    assert.doesNotMatch(out, /action="/, 'the review form still has an action');
+  });
+
+  test('is marked as a review, not as a general enquiry', () => {
+    const out = rewrite(form(''));
+    assert.match(out, /data-static-review/, 'the review form is not marked');
+    assert.doesNotMatch(out, /data-static-contact/, 'a review is being handled as an enquiry');
+  });
+
+  test('carries no CSRF token into a build that has no server', () => {
+    const out = rewrite(`${form('')}<input type="hidden" name="_csrf" value="abc123">`);
+    assert.doesNotMatch(out, /_csrf/, 'a meaningless token is in the export');
+  });
+
+  test('the contact form keeps its own treatment', () => {
+    const out = rewrite('<form class="contact-form" method="post" action="/kontakt">');
+    assert.match(out, /data-static-contact/, 'the enquiry form lost its handling');
+    assert.doesNotMatch(out, /data-static-review/);
+  });
+
+  test('the checkout form keeps its own treatment', () => {
+    const out = rewrite('<form method="post" action="/porosia" data-checkout-form>');
+    assert.match(out, /data-static-checkout/, 'the checkout form lost its handling');
+    assert.doesNotMatch(out, /data-static-review/);
+  });
+});

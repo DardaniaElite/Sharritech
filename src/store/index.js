@@ -33,6 +33,7 @@ const orders = require('./orders');
 const devices = require('./devices');
 const challenges = require('./challenges');
 const shifts = require('./shifts');
+const reviews = require('./reviews');
 
 module.exports = {
   ...users,
@@ -44,4 +45,5 @@ module.exports = {
   ...devices,
   ...challenges,
   ...shifts,
+  ...reviews,
 };

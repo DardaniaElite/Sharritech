@@ -151,3 +151,52 @@ describe('brand: the shop copy', () => {
     assert.doesNotMatch(i18n, /14 ditësh|within 14 days|14 Tagen/, 'a 14-day promise survived the change');
   });
 });
+
+/**
+ * The mark must survive without its stylesheet.
+ *
+ * Its colours used to live only in CSS (`stroke: var(--mark-ink)`), so anywhere
+ * the rule did not apply — a stale cached stylesheet, a PDF, an email, a page
+ * whose :root variables were overridden — the ridge had no stroke and vanished,
+ * leaving the crossbar alone: a single dark dash beside the wordmark. That is
+ * exactly what a shop owner reported seeing.
+ */
+describe('brand: the mark stands on its own', () => {
+  const readLayout = () => fs.readFileSync(path.join(__dirname, '..', 'src', 'views', 'layout.js'), 'utf8');
+
+  test('both paths carry their colour as a presentation attribute', () => {
+    const source = readLayout();
+    const mark = source.slice(source.indexOf('MARK_TEMPLATE'), source.indexOf('</svg>`;', source.indexOf('MARK_TEMPLATE')));
+    assert.match(mark, /<path[^>]*stroke="#[0-9a-fA-F]{3,8}"/, 'the ridge has no stroke of its own');
+    assert.match(mark, /<rect[^>]*fill="#[0-9a-fA-F]{3,8}"/, 'the crossbar has no fill of its own');
+  });
+
+  test('the stylesheet keeps a fallback colour for both', () => {
+    const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'site.css'), 'utf8');
+    assert.match(css, /stroke:\s*var\(--mark-ink,\s*#[0-9a-fA-F]{3,8}\)/, 'no fallback stroke');
+    assert.match(css, /fill:\s*var\(--mark-accent,\s*#[0-9a-fA-F]{3,8}\)/, 'no fallback fill');
+  });
+
+  test('the wordmark accent is the mark accent, not a second blue', () => {
+    const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'site.css'), 'utf8');
+    const rule = /\.brand-name em \{[^}]*\}/.exec(css);
+    assert.ok(rule, '.brand-name em rule is missing');
+    assert.match(rule[0], /--mark-accent/, 'the wordmark uses a colour that is not the mark accent');
+  });
+
+  test('the served page carries the colours inline', async () => {
+    const { createApp } = require('../src/app');
+    const app = createApp();
+    const server = app.listen(0);
+    await new Promise((resolve) => server.once('listening', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+      const html = await (await fetch(`${base}/`)).text();
+      const svg = html.slice(html.indexOf('brand-mark-svg'), html.indexOf('</svg>', html.indexOf('brand-mark-svg')));
+      assert.match(svg, /stroke="#[0-9a-fA-F]{3,8}"/, 'the served mark has no inline stroke');
+      assert.match(svg, /fill="#[0-9a-fA-F]{3,8}"/, 'the served crossbar has no inline fill');
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});

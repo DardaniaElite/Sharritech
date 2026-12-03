@@ -148,6 +148,12 @@ function rewriteUrls(html, locale = 'sq') {
       if (/data-checkout-form/.test(tag)) {
         return stripped.replace(/>$/, ' data-static-checkout>');
       }
+      /* A review is not an enquiry: site.js turns it into a review email with
+         the product, the stars and the words the visitor chose, so the generic
+         "this form cannot be sent" notice would be wrong here. */
+      if (/class="review-form"/.test(tag)) {
+        return stripped.replace(/>$/, ' data-static-review>');
+      }
       return stripped.replace(/>$/, ` data-static-contact="${id}">`);
     })
     /* links and asset references

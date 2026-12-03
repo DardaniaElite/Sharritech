@@ -304,7 +304,72 @@ router.get('/kategoria/:slug', (req, res, next) => {
 
 /* -------------------------------------------------------------- product */
 
-router.get('/produkt/:slug', (req, res) => {
+/**
+ * Reviews on a product page.
+ *
+ * A shopper with an account posts and it appears immediately; a shopper without
+ * one posts the same form and it waits for the owner. The page itself is a GET,
+ * so the result comes back as a redirect with a token in the query string —
+ * never as a POST-rendered page, or a refresh would post a second review.
+ *
+ * A failed review re-renders the form with what was typed still in it. Losing
+ * someone's paragraph because the star rating was missing is the kind of thing
+ * that stops them writing one at all.
+ */
+router.post(
+  '/produkt/:slug/vleresim',
+  ratelimit.orderLimiter(),
+  asyncHandler(async (req, res) => {
+    const ctx = pageContext(req);
+    const raw = store.getProduct(req.params.slug);
+    if (!raw) {
+      return res.status(404).type('text').send('Nuk u gjet.');
+    }
+    if (!csrf.verify(req.body && req.body._csrf)) {
+      return res.redirect(303, `/produkt/${raw.slug}?vleresim=c&tab=vleresime#vleresime`);
+    }
+
+    const shopper = shopperFor(req);
+    const result = await store.submit({
+      productId: raw.id,
+      rating: req.body.rating,
+      body: req.body.body,
+      name: req.body.name || (shopper ? shopper.name : ''),
+      email: req.body.email || (shopper ? shopper.email : ''),
+      customerId: shopper ? shopper.id : '',
+      locale: ctx.locale,
+      ip: req.ip,
+    });
+
+    if (!result.ok) {
+      /* Keep the typed text visible by re-rendering rather than redirecting, so
+         a missing star rating does not cost the visitor their paragraph. */
+      return buildProductPage(req, res, {
+        status: 400,
+        notice: 'error',
+        reviewDraft: {
+          rating: req.body.rating,
+          body: req.body.body,
+          name: req.body.name,
+          message: result.error,
+        },
+      });
+    }
+
+    const flag = result.status === 'approved' ? 'ok' : 'pritje';
+    return res.redirect(303, `/produkt/${raw.slug}?vleresim=${flag}#vleresime`);
+  })
+);
+
+/**
+ * Render one product page. Shared by the GET and by a failed review POST, so a
+ * rejected review comes back to the same page with the text still in it rather
+ * than to an error screen.
+ *
+ * `notice` is what the page says above the review form after a submission
+ * (`ok`, `pritje`) or a failure (`error` with a message).
+ */
+function buildProductPage(req, res, { notice = '', reviewDraft = null, status = 200 } = {}) {
   const ctx = pageContext(req);
   const raw = store.getProduct(req.params.slug);
 
@@ -324,11 +389,16 @@ router.get('/produkt/:slug', (req, res) => {
     .slice(0, 4)
     .map(augmentBrand);
 
+  const shopper = shopperFor(req);
+  const reviewData = store.forProduct(product.id);
+
   return sendPage(req, res, {
+    status,
     title: product.name,
-    description: [product.brand, product.categoryName, product.warranty && `Garancioni: ${product.warranty}`]
-      .filter(Boolean)
-      .join(' · ') || product.name,
+    description:
+      [product.brand, product.categoryName, product.warranty && `Garancioni: ${product.warranty}`]
+        .filter(Boolean)
+        .join(' · ') || product.name,
     body: pages
       .productDetail({
         locale: ctx.locale,
@@ -339,6 +409,13 @@ router.get('/produkt/:slug', (req, res) => {
         product,
         related,
         categories: ctx.categories,
+        reviews: reviewData.reviews,
+        reviewCount: reviewData.count,
+        reviewAvg: reviewData.average,
+        reviewNotice: notice,
+        reviewDraft,
+        csrfToken: csrf.issue(),
+        shopper,
       })
       .toString(),
     image: product.image || '',
@@ -352,8 +429,10 @@ router.get('/produkt/:slug', (req, res) => {
       gtin13: /^\d{13}$/.test(product.barcode) ? product.barcode : undefined,
       image: product.images.length ? product.images : undefined,
       description: product.description || product.name,
+      /* No offer at all when there is no price: an Offer with price 0 tells
+         Google the item is free, which is worse than telling it nothing. */
       offers:
-        product.price !== null && product.price !== undefined
+        Number(product.price) > 0
           ? {
               '@type': 'Offer',
               price: product.price,
@@ -367,6 +446,15 @@ router.get('/produkt/:slug', (req, res) => {
       category: product.categoryName || undefined,
     },
   });
+}
+
+router.get('/produkt/:slug', (req, res) => {
+  const flag = String(req.query.vleresim || '');
+  const notice =
+    flag === 'ok' || flag === 'pritje' || flag === 'error'
+      ? flag
+      : '';
+  return buildProductPage(req, res, { notice });
 });
 
 /* ----------------------------------------------------------- cart, orders */
@@ -616,14 +704,40 @@ router.get('/porosit/konfirmuar/:id', (req, res) => {
 
 /* -------------------------------------------------------------- contact */
 
+/**
+ * Seed for the contact form: "asking about <product>" and a line naming it.
+ *
+ * Returns an empty object for anything that is not a product slug, so a link
+ * with a junk `?produkt=` behaves like a plain contact page.
+ */
+function contactPrefill(slug, locale) {
+  const clean = String(slug || '').trim();
+  if (!clean) return {};
+  const product = store.getProduct(clean);
+  if (!product) return {};
+  const name =
+    (locale === 'en' && product.nameEn) || (locale === 'de' && product.nameDe) || product.name || '';
+  const ask = {
+    sq: `Përshëndetje, dëshiroj çmimin për «${name}».`,
+    en: `Hello, I would like the price for "${name}".`,
+    de: `Hallo, ich möchte den Preis für „${name}" erfahren.`,
+  }[locale] || '';
+  return { subject: name, message: ask };
+}
+
 router.get('/kontakt', (req, res) => {
   const ctx = pageContext(req);
   const sent = req.query.derguar === '1';
+  /* Arriving from a product page means the visitor wants to ask about that
+     product. Seeding the subject and message saves them from describing what
+     they are looking at, and the slug is looked up rather than echoed so the
+     query string cannot put arbitrary text into the form. */
+  const values = contactPrefill(req.query.produkt, ctx.locale);
   sendPage(req, res, {
     title: 'Kontakt',
     description: ctx.settings.tagline,
     body: pages
-      .contact({ locale: ctx.locale, settings: ctx.settings, sent, error: null })
+      .contact({ locale: ctx.locale, settings: ctx.settings, sent, error: null, values })
       .toString(),
   });
 });

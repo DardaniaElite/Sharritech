@@ -102,6 +102,9 @@ function emptyStore() {
     /* Courier duty shifts and requests to join the staff. */
     shifts: [],
     staffRequests: [],
+    /* Product reviews. Kept in their own list rather than on the product so an
+       edit to a product can never take its reviews with it. */
+    reviews: [],
     /* Password reset tokens, stored hashed. */
     resets: [],
     /* Every email the shop sent or would have sent, so "did they get it?" has an

@@ -225,13 +225,24 @@
     }
   };
 
+  /**
+   * Persist the cart, and say whether it worked.
+   *
+   * It used to swallow the failure and call syncCart() anyway, so a browser
+   * with storage blocked (private mode, a strict cookie setting, a full quota)
+   * showed a cart button that changed appearance and a basket that stayed
+   * empty. Returning the outcome lets the caller tell the visitor the truth.
+   */
   var writeCart = function (lines) {
+    var saved = false;
     try {
       window.localStorage.setItem(CART_KEY, JSON.stringify(lines));
+      saved = true;
     } catch (error) {
-      /* Storage is full or blocked: the cart simply does not persist. */
+      saved = false;
     }
     syncCart();
+    return saved;
   };
 
   var cartCount = function () {
@@ -274,7 +285,7 @@
         url: extra.url || '',
       });
     }
-    writeCart(lines);
+    return writeCart(lines);
   };
 
   var setQty = function (id, qty) {
@@ -287,19 +298,56 @@
     writeCart(next);
   };
 
+  /**
+   * A short confirmation, in the corner, with a way to the cart.
+   *
+   * The button itself also changes, but a changed button is easy to miss when
+   * the visitor's eyes are on the header badge — and on a card grid the button
+   * can be off-screen by the time the click lands. One line of text that
+   * appears above everything and offers "Shiko shportën" is unmissable without
+   * being a modal.
+   */
+  var toast = (function () {
+    var host = null;
+    return function (message, actionLabel, actionHref) {
+      if (!host) {
+        host = document.createElement('div');
+        host.className = 'toast-host';
+        host.setAttribute('role', 'status');
+        host.setAttribute('aria-live', 'polite');
+        document.body.appendChild(host);
+      }
+      host.innerHTML = '';
+      var box = document.createElement('div');
+      box.className = 'toast';
+      var text = document.createElement('span');
+      text.textContent = message;
+      box.appendChild(text);
+      if (actionLabel && actionHref) {
+        var link = document.createElement('a');
+        link.href = actionHref;
+        link.className = 'toast-action';
+        link.textContent = actionLabel;
+        box.appendChild(link);
+      }
+      host.appendChild(box);
+      window.setTimeout(function () {
+        box.classList.add('toast-out');
+        window.setTimeout(function () {
+          if (box.parentNode) box.parentNode.removeChild(box);
+        }, 260);
+      }, 4200);
+    };
+  })();
+
   /* Add to cart buttons on product pages and cards. */
   document.addEventListener('click', function (event) {
     var button = event.target.closest ? event.target.closest('[data-add-to-cart]') : null;
     if (!button) return;
     event.preventDefault();
-    addToCart(button.getAttribute('data-id'), 1, {
-      name: button.getAttribute('data-name') || '',
-      price: button.getAttribute('data-price'),
-      image: button.getAttribute('data-image') || '',
-      url: button.getAttribute('data-url') || window.location.pathname,
-    });
 
-    /* Confirm in place: a silent add leaves the visitor unsure it worked. */
+    /* Straight to the button's own state first: the click must feel answered
+       even if storage fails a moment later. */
     var original = button.innerHTML;
     button.setAttribute('data-added', '1');
     button.innerHTML = button.getAttribute('data-added-label') || original;
@@ -307,6 +355,30 @@
       button.removeAttribute('data-added');
       button.innerHTML = original;
     }, 1600);
+
+    var saved = addToCart(button.getAttribute('data-id'), 1, {
+      name: button.getAttribute('data-name') || '',
+      price: button.getAttribute('data-price'),
+      image: button.getAttribute('data-image') || '',
+      url: button.getAttribute('data-url') || window.location.pathname,
+    });
+
+    var root = document.documentElement;
+    if (saved === false) {
+      toast(
+        button.getAttribute('data-failed-label') ||
+          root.getAttribute('data-cart-failed') ||
+          'The cart could not be saved.'
+      );
+      return;
+    }
+    /* Both the wording and the cart address come from the page, so the client
+       holds no translation table and builds no URL of its own. */
+    toast(
+      button.getAttribute('data-added-message') || root.getAttribute('data-cart-added') || 'Added',
+      button.getAttribute('data-cart-label') || root.getAttribute('data-cart-view') || 'Cart',
+      root.getAttribute('data-cart-href') || '/shporta'
+    );
   });
 
   /**
@@ -1009,6 +1081,57 @@
       window.location.href =
         'mailto:sharritech@outlook.com?subject=' +
         encodeURIComponent(subject) +
+        '&body=' +
+        encodeURIComponent(body);
+    });
+  });
+
+  /* ---------------------------------------------------- static review form
+     Same reasoning as the enquiry form, but a review is worth more than a
+     generic message: the visitor has already chosen a rating and written the
+     words, so the draft carries the product, the stars and the text, addressed
+     so the owner can approve it from the same place as any other review. */
+  document.querySelectorAll('form[data-static-review]').forEach(function (form) {
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+
+      var value = function (name) {
+        var field = form.querySelector('[name="' + name + '"]');
+        return field ? String(field.value || '').trim() : '';
+      };
+      var checked = form.querySelector('input[name="rating"]:checked');
+      var stars = checked ? checked.value : '';
+      var lang = document.documentElement.lang;
+
+      /* The form sits inside the panel, so the product is on the page around
+         it; the heading beside the price is the name the visitor would use. */
+      var title = document.querySelector('.pd-title, h1');
+      var product = title ? String(title.textContent || '').trim() : '';
+      if (!product) product = window.location.pathname;
+
+      var headings = {
+        sq: 'Vlerësim i ri për: ',
+        en: 'New review for: ',
+        de: 'Neue Bewertung für: ',
+      };
+      var labels = {
+        sq: ['Vlerësimi', 'Emri', 'Shkruani vlerësimin tuaj:'],
+        en: ['Rating', 'Name', 'Write your review:'],
+        de: ['Bewertung', 'Name', 'Schreiben Sie Ihre Bewertung:'],
+      };
+      var head = headings[lang] || headings.sq;
+      var label = labels[lang] || labels.sq;
+
+      var body = [
+        label[0] + ': ' + (stars ? stars + ' / 5' : '—'),
+        label[1] + ': ' + (value('name') || value('email') || '—'),
+        '',
+        value('body'),
+      ].join('\n');
+
+      window.location.href =
+        'mailto:sharritech@outlook.com?subject=' +
+        encodeURIComponent(head + product) +
         '&body=' +
         encodeURIComponent(body);
     });
@@ -1797,6 +1920,28 @@
         selectTab(next, true);
       });
     });
+
+    /* A link into a tab, including the one a review redirect lands on
+       (/produkt/<slug>#vleresime). Without this the browser scrolls to a panel
+       that is still hidden and the visitor is left looking at the description
+       with no sign their review was sent. */
+    var jumpToHash = function () {
+      var id = (window.location.hash || '').replace('#', '');
+      if (!id) return;
+      var wanted = null;
+      tabs.forEach(function (tab) {
+        var panel = document.getElementById(tab.getAttribute('aria-controls'));
+        if (!panel) return;
+        if (panel.id === id || panel.contains(document.getElementById(id))) wanted = tab;
+      });
+      if (wanted) {
+        selectTab(wanted, false);
+        var section = document.querySelector('.pd-tabs');
+        if (section) section.scrollIntoView({ block: 'start' });
+      }
+    };
+    jumpToHash();
+    window.addEventListener('hashchange', jumpToHash);
 
     /* The rating line and any "see reviews" link jump straight to a tab. */
     document.querySelectorAll('[data-jump-tab]').forEach(function (link) {

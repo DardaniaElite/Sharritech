@@ -6,7 +6,7 @@
  */
 
 const { html, raw, formatPrice, formatDate, formatDateTime, initials, qs, truncate } = require('./helpers');
-const { icon } = require('./icons');
+const { icon, iconPath } = require('./icons');
 const { thumbFor } = require('../image');
 
 /* --------------------------------------------------------------- layout */
@@ -19,6 +19,7 @@ const NAV = [
   { href: '/admin/turne', icon: 'clock', label: 'Turne', key: 'shifts' },
   { href: '/dorezimi', icon: 'truck', label: 'Dorëzimi', key: 'courier' },
   { href: '/admin/mesazhet', icon: 'inbox', label: 'Mesazhet', key: 'messages' },
+  { href: '/admin/vleresimet', icon: 'star', label: 'Vlerësimet', key: 'reviews' },
   { href: '/admin/email', icon: 'mail', label: 'Email-et', key: 'outbox' },
   { href: '/admin/cilesimet', icon: 'cog', label: 'Cilësimet', key: 'settings' },
   { href: '/admin/siguria', icon: 'shield', label: 'Siguria', key: 'security' },
@@ -1238,6 +1239,75 @@ function dayLabel(iso) {
  * is a work record, and a work record that starts to look like a life record is
  * a liability rather than a feature.
  */
+
+/**
+ * Reviews waiting for a decision.
+ *
+ * Only pending ones are here, because approved and rejected ones need no action
+ * and a list that mixes the three becomes something nobody reads. Each row
+ * carries the product it is about, so a decision can be made without opening
+ * another tab — and the words are shown in full, not truncated, because
+ * approving something you have not read is not reviewing it.
+ */
+function reviewsPage({ user, stats, flash, pending = [] }) {
+  return adminLayout({
+    title: 'Vlerësimet',
+    active: 'reviews',
+    user,
+    stats,
+    flash,
+    body: html`
+      ${pending.length
+        ? html`<div class="stack-14">
+            ${pending.map(
+              (review) => html`
+                <div class="card-box">
+                  <div class="card-box-head">
+                    <div>
+                      <h2>${review.productName}</h2>
+                      <div class="sub small muted mt-4">
+                        ${review.author}${review.email ? ` · ${review.email}` : ''} ·
+                        ${new Date(review.at).toLocaleString('sq')}
+                      </div>
+                    </div>
+                    <span class="stars">
+                      ${[1, 2, 3, 4, 5].map((n) =>
+                        raw(
+                          `<svg width="15" height="15" viewBox="0 0 24 24" fill="${
+                            n <= review.rating ? 'currentColor' : 'none'
+                          }" stroke="currentColor" stroke-width="1.6" aria-hidden="true">${iconPath('star')}</svg>`
+                        )
+                      )}
+                    </span>
+                  </div>
+                  <div class="card-box-body">
+                    <p class="review-body">${review.body}</p>
+                    <div class="actions mt-14">
+                      <form method="post" action="/admin/vleresimet/${review.id}/prano">
+                        <input type="hidden" name="_csrf" value="${user.__csrf}">
+                        <button class="btn btn-sm" type="submit">Publiko</button>
+                      </form>
+                      <form method="post" action="/admin/vleresimet/${review.id}/refuzo">
+                        <input type="hidden" name="_csrf" value="${user.__csrf}">
+                        <button class="btn btn-sm btn-ghost" type="submit">Refuzo</button>
+                      </form>
+                      <a class="btn btn-sm btn-ghost" href="/produkt/${review.productSlug}"
+                         target="_blank" rel="noopener">Shiko produktin</a>
+                    </div>
+                  </div>
+                </div>`
+            )}
+          </div>`
+        : html`<div class="card-box">
+            <div class="card-box-body">
+              <p class="muted">Nuk ka vlerësime në pritje. Vlerësimet me llogari publikohen vetë;
+                këtu shfaqen vetëm ato pa llogari, për t’i miratuar.</p>
+            </div>
+          </div>`}
+    `,
+  });
+}
+
 function shiftsPage({ user, stats, flash, shifts = [], filter = '', workers = [], requests = [] }) {
   const shown = shifts.filter((s) => (filter ? s.userId === filter : true));
   const live = shifts.filter((s) => s.status === 'on-duty');
@@ -1959,6 +2029,7 @@ module.exports = {
   messagesPage,
   outboxPage,
   shiftsPage,
+  reviewsPage,
   settingsPage,
   accountPage,
   errorPage,

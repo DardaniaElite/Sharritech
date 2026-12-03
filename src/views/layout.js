@@ -28,9 +28,20 @@ const CATEGORY_NAV_LIMIT = 6;
  *
  * 60.53 is the ridge's own length; the draw animation needs it for dasharray.
  */
+/* The colours are on the SVG itself, not only in the stylesheet.
+ *
+ * They used to live exclusively in CSS (`stroke: var(--mark-ink)`). Any context
+ * where that rule does not apply — a stale cached stylesheet, a PDF print, an
+ * email, a page whose :root variables were overridden — collapsed the mark to
+ * the bare crossbar, which reads as a single dark dash next to the wordmark.
+ * Presentation attributes make the drawing self-sufficient, and CSS still wins
+ * over them, so the footer and the admin sidebar keep their white variant.
+ *
+ * These are the numbers in brand/logo/sharritech-logo.svg. Same artwork, same
+ * two colours, whether or not a stylesheet arrives. */
 const MARK_TEMPLATE = `<svg class="brand-mark-svg" viewBox="1.6 6 35.8 25.4" aria-hidden="true" focusable="false">
-  <path class="brand-mark-ridge" d="M4 29 L11.4 16.6 L17.8 24.8 L27 10.4 L27 29" fill="none" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round" pathLength="60.53"/>
-  <rect class="brand-mark-bar" x="13" y="6" width="26" height="4.8" rx="2.4"/>
+  <path class="brand-mark-ridge" d="M4 29 L11.4 16.6 L17.8 24.8 L27 10.4 L27 29" fill="none" stroke="#0b1120" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round" pathLength="60.53"/>
+  <rect class="brand-mark-bar" x="13" y="6" width="26" height="4.8" rx="2.4" fill="#0a7ea4"/>
 </svg>`;
 
 /**
@@ -340,7 +351,11 @@ function layout(ctx) {
      preview the product, not the logo. */
   const ogImage = image ? (String(image).startsWith('http') ? image : `${origin}${image}`) : '';
   return html`<!DOCTYPE html>
-<html lang="${locale}">
+<html lang="${locale}"
+      data-cart-added="${t(locale, 'cart.added')}"
+      data-cart-view="${t(locale, 'cart.view')}"
+      data-cart-failed="${t(locale, 'cart.addFailed')}"
+      data-cart-href="${localeHref('/shporta', locale)}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">

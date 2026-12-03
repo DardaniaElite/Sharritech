@@ -48,10 +48,20 @@ function attrs(map) {
     .join(' ');
 }
 
+/**
+ * A price, or null when there is none to show.
+ *
+ * Zero is "no price", not "free": a product whose price the owner has not set
+ * yet is offered as "price on request", and every caller already treats a null
+ * return that way. Returning the truthy string "€0" defeated all of them — the
+ * shop showed a €0 price tag, a €0 add-to-cart, a zero in the structured data
+ * that Google reads, and the admin list never showed "pa çmim". A genuinely
+ * free item should carry its own explicit flag rather than riding on 0.
+ */
 function formatPrice(value, currency = 'EUR') {
   if (value === null || value === undefined || value === '') return null;
   const n = Number(value);
-  if (!Number.isFinite(n)) return null;
+  if (!Number.isFinite(n) || n <= 0) return null;
   const symbol = currency === 'EUR' ? '€' : `${currency} `;
   const hasCents = Math.round(n * 100) % 100 !== 0;
   const formatted = n.toLocaleString('de-DE', {

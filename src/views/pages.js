@@ -310,7 +310,20 @@ function shareMenu({ url, text, locale }) {
     </div>`;
 }
 
-function productDetail({ locale, settings, product, related, categories }) {
+function productDetail({
+  locale,
+  settings,
+  product,
+  related,
+  categories,
+  reviews: reviewList = null,
+  reviewCount: reviewTotal = null,
+  reviewAvg: reviewAverage = null,
+  reviewNotice = '',
+  reviewDraft = null,
+  csrfToken = '',
+  shopper = null,
+}) {
   const suffix = c.langSuffix(locale);
   const name = c.localizedName(product, locale);
   const price = formatPrice(product.price, product.currency);
@@ -335,11 +348,90 @@ function productDetail({ locale, settings, product, related, categories }) {
      carries a real, working "write a review" path that opens the contact form
      with the product already named, rather than five grey stars pretending to be
      an average. */
-  const reviews = Array.isArray(product.reviews) ? product.reviews : [];
-  const reviewCount = reviews.length;
-  const reviewAvg = reviewCount
-    ? reviews.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / reviewCount
-    : 0;
+  /* Passed in by the route from src/store/reviews.js. The fallback keeps an
+     older caller working; the store is the source. */
+  const reviews = Array.isArray(reviewList)
+    ? reviewList
+    : Array.isArray(product.reviews)
+      ? product.reviews
+      : [];
+  const reviewCount = reviewTotal === null ? reviews.length : reviewTotal;
+  const reviewAvg =
+    reviewAverage === null
+      ? reviewCount
+        ? reviews.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / reviewCount
+        : 0
+      : reviewAverage;
+
+  /**
+   * The review form.
+   *
+   * Stars, a few words, and a name. Signed in, the name and address are already
+   * known and the review publishes immediately; signed out, the visitor types a
+   * name and gets told plainly that it will be checked first. No account is
+   * required to write one — requiring one is how a shop ends up with no
+   * reviews at all — but an account is what makes it instant.
+   *
+   * A native radio group, not a JavaScript widget: it works before the script
+   * loads, with a keyboard, and in the static export.
+   */
+  const reviewForm = () => {
+    const draft = reviewDraft || {};
+    const chosen = Number(draft.rating) || 0;
+    const notice =
+      reviewNotice === 'ok'
+        ? { cls: 'alert-ok', text: t(locale, 'reviews.sentLive') }
+        : reviewNotice === 'pritje'
+          ? { cls: 'alert-info', text: t(locale, 'reviews.sentPending') }
+          : reviewNotice === 'error'
+            ? { cls: 'alert-err', text: draft.message || t(locale, 'reviews.failed') }
+            : null;
+
+    return html`
+      <form class="review-form" method="post"
+            action="/produkt/${encodeURIComponent(product.slug)}/vleresim#vleresime">
+        <input type="hidden" name="_csrf" value="${csrfToken}">
+        <h3 class="pd-subtitle">${t(locale, 'product.writeReview')}</h3>
+        ${notice ? html`<div class="alert ${notice.cls}">${notice.text}</div>` : ''}
+
+        <fieldset class="rating-input">
+          <legend>${t(locale, 'reviews.yourRating')}</legend>
+          ${[5, 4, 3, 2, 1].map(
+            (n) => html`
+              <input type="radio" id="star-${n}" name="rating" value="${n}"
+                     ${chosen === n ? raw('checked') : ''} required>
+              <label for="star-${n}" title="${n} / 5">
+                ${raw(icon('star', { size: 22, stroke: 1.5 }))}
+                <span class="sr-only">${n} ${t(locale, 'reviews.of5')}</span>
+              </label>`
+          )}
+        </fieldset>
+
+        <div class="field">
+          <label for="review-body">${t(locale, 'reviews.yourWords')}</label>
+          <textarea class="input" id="review-body" name="body" rows="4" maxlength="1200"
+                    required placeholder="${t(locale, 'reviews.placeholder')}">${draft.body || ''}</textarea>
+        </div>
+
+        ${shopper
+          ? html`<p class="small muted">${t(locale, 'reviews.asAccount')} <b>${shopper.name || shopper.email}</b></p>`
+          : html`
+            <div class="field">
+              <label for="review-name">${t(locale, 'reviews.yourName')}</label>
+              <input class="input" id="review-name" name="name" maxlength="60" required
+                     autocomplete="name" value="${draft.name || ''}">
+            </div>
+            <div class="field">
+              <label for="review-email">${t(locale, 'reviews.yourEmail')}</label>
+              <input class="input" id="review-email" name="email" type="email"
+                     autocomplete="email" aria-describedby="review-email-note">
+              <span class="tiny muted" id="review-email-note">${t(locale, 'reviews.emailHidden')}</span>
+            </div>`}
+
+        <button class="btn" type="submit">${t(locale, 'reviews.submit')}</button>
+        <p class="tiny muted mt-10">${shopper ? t(locale, 'reviews.ruleAccount') : t(locale, 'reviews.ruleGuest')}</p>
+      </form>`;
+  };
 
   /* Share targets. Built from the product's own URL so a shared link lands on
      the product, not the shop front.
@@ -537,8 +629,15 @@ function productDetail({ locale, settings, product, related, categories }) {
           <div class="detail-actions">
             ${product.stock === 'out'
               ? html`<button class="btn btn-lg" type="button" disabled>${t(locale, 'cart.outOfStock')}</button>`
-              : html`<button class="btn btn-lg" type="button"
+              : !price
+                ? /* No price set yet: a €0 cart line would be a promise the shop
+                     cannot keep, so the way to buy this one is to ask. */
+                  html`<a class="btn btn-lg" href="/kontakt?produkt=${encodeURIComponent(product.slug)}${suffix}">
+                      ${raw(icon('phone', { size: 18 }))} ${t(locale, 'product.priceOnRequestCta')}
+                    </a>`
+                : html`<button class="btn btn-lg" type="button"
                         data-add-to-cart
+                        data-added-label="${t(locale, 'cart.added')}"
                         data-id="${product.id}"
                         data-name="${product.name}"
                         data-price="${product.price || 0}"
@@ -689,6 +788,7 @@ function productDetail({ locale, settings, product, related, categories }) {
         </div>
 
         <div class="pd-panel" role="tabpanel" id="panel-reviews" aria-labelledby="tab-reviews" tabindex="0" hidden>
+          <span id="vleresime" class="anchor-target" aria-hidden="true"></span>
           ${reviewCount
             ? html`
               <div class="review-summary">
@@ -733,11 +833,9 @@ function productDetail({ locale, settings, product, related, categories }) {
               <div class="reviews-empty">
                 <div class="reviews-empty-mark">${raw(icon('star', { size: 34, stroke: 1.2 }))}</div>
                 <p>${t(locale, 'product.noReviews')}</p>
-                <a class="btn"
-                   href="/kontakt${suffix}${suffix ? '&' : '?'}produkt=${encodeURIComponent(product.name)}">
-                  ${t(locale, 'product.writeReview')}
-                </a>
               </div>`}
+
+          ${reviewForm()}
         </div>
 
         <div class="pd-panel" role="tabpanel" id="panel-shipping" aria-labelledby="tab-shipping" tabindex="0" hidden>
