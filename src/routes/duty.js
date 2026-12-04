@@ -96,7 +96,7 @@ function layoutFor({ title, user, body, shift }) {
     </div>
     <div class="courier-user">
       <span class="muted small">${user.displayName || user.username}</span>
-      <form method="post" action="/admin/dil">
+      <form method="post" action="/admin/logout">
         <button class="btn btn-sm btn-ghost" type="submit">Shkëputu</button>
       </form>
     </div>

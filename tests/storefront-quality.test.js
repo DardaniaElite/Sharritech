@@ -83,9 +83,11 @@ after(async () => {
 
 const get = (url) => fetch(base + url);
 
-/** Every `lang=` link on a page, with HTML entities decoded. */
+/** Every `lang=` navigation link on a page, with HTML entities decoded.
+ *  Only `<a>` tags: the `<link rel="alternate">` hreflang tags in `<head>`
+ *  also carry `lang=` URLs, but they are crawler directives, not switcher links. */
 function switchLinks(html) {
-  return [...html.matchAll(/href="([^"]*lang=(?:sq|en|de)[^"]*)"/g)].map((m) =>
+  return [...html.matchAll(/<a[^>]*href="([^"]*lang=(?:sq|en|de)[^"]*)"/g)].map((m) =>
     m[1].replace(/&amp;/g, '&')
   );
 }

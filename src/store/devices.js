@@ -148,10 +148,13 @@ async function touchDevice(id, ip) {
 }
 
 /** Remove a device. The token stops working on the next request. */
-async function revokeDevice(id) {
+async function revokeDevice(id, userId) {
   const result = await db.mutate((s) => {
     const device = (Array.isArray(s.devices) ? s.devices : []).find((d) => d.id === id);
     if (!device) return null;
+    /* Never let one account revoke another account's device: the id is a
+       database key, not an authorisation. */
+    if (userId && device.userId !== userId) return null;
     device.revokedAt = db.nowIso();
     db.logAudit(s, 'admin', 'device.revoked', device.label);
     return device;

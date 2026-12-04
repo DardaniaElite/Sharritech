@@ -182,6 +182,19 @@ const category = z.object({
   }, z.number().int()),
 });
 
+/**
+ * Read a coordinate out of a form field, or null.
+ *
+ * Null rather than 0: 0 is a real coordinate, and a missing value that becomes
+ * 0 would move a branch to the middle of the sea.
+ */
+function parseCoordinate(value, limit) {
+  if (value === undefined || value === null || value === '') return null;
+  const parsed = Number.parseFloat(value);
+  if (!Number.isFinite(parsed) || Math.abs(parsed) > limit) return null;
+  return parsed;
+}
+
 const settings = z.object({
   brandName: optionalText(60),
   tagline: optionalText(120),
@@ -215,6 +228,11 @@ const settings = z.object({
           address: String(entry.address ?? '').slice(0, 200).trim(),
           phone: String(entry.phone ?? '').slice(0, 40).trim(),
           hours: String(entry.hours ?? '').slice(0, 120).trim(),
+          /* Optional coordinates for the nearest-branch helper. Passed
+             through here and range-checked again in the store, so a form
+             that omits them does not blank out a saved branch. */
+          lat: parseCoordinate(entry.lat, 90),
+          lng: parseCoordinate(entry.lng, 180),
         }));
     },
     z.array(
@@ -223,6 +241,8 @@ const settings = z.object({
         address: z.string(),
         phone: z.string(),
         hours: z.string(),
+        lat: z.number().nullable(),
+        lng: z.number().nullable(),
       })
     )
   ),
@@ -235,6 +255,11 @@ const settings = z.object({
     const n = Number.parseInt(value, 10);
     return Number.isFinite(n) && n >= 0 && n < 100 ? n : 10;
   }, z.number().int()),
+  /* Checkbox flags. An unticked box is absent from the body, and these are
+     read as booleans by the store — they must reach it, so they are declared
+     here rather than silently stripped as unknown keys. */
+  cookieNotice: z.preprocess((value) => Boolean(value), z.boolean()),
+  branchHelper: z.preprocess((value) => Boolean(value), z.boolean()),
 });
 
 /**

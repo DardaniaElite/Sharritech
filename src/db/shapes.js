@@ -4,14 +4,39 @@
  * Shared data shapes.
  *
  * These are the only things both storage backends must agree on: the ids, the
- * default document, and the slug rules. Keeping them here means `store.js`
- * never has to care which backend it is talking to.
+ * slug rules, the default document, and the audit log. Keeping them here means
+ * `store.js` never has to care which backend it is talking to.
  */
 
 const crypto = require('crypto');
 const config = require('../config');
 
-const STORE_VERSION = 2;
+const STORE_VERSION = 3;
+/** Backwards-compatible alias used by the backends. */
+const SCHEMA_VERSION = STORE_VERSION;
+
+const COLLECTION_KEYS = [
+  'categories',
+  'products',
+  'users',
+  'customers',
+  'sessions',
+  'messages',
+  'orders',
+  'audit',
+  'shifts',
+  'staffRequests',
+  'resets',
+  'outbox',
+  'devices',
+  'challenges',
+  'totp',
+  'stockMovements',
+  'backInStock',
+  'reviews',
+  'coupons',
+  'paymentEvents',
+];
 
 function nowIso() {
   return new Date().toISOString();
@@ -87,6 +112,20 @@ function emptyStore() {
          refuses a visitor for declining it. */
       cookieNotice: true,
       branchHelper: false,
+      /* Delivery & Kosovo checkout configuration (EUR) */
+      deliveryFee: 0,
+      expressDeliveryFee: 5,
+      freeDeliveryThreshold: 0,
+      vatRate: 18,
+      guestCheckoutEnabled: true,
+      /* Payment configuration (never stores secrets; secrets live in .env) */
+      codEnabled: true,
+      bankTransferEnabled: true,
+      bankName: '',
+      bankAccountName: 'SharriTech',
+      bankIban: '',
+      bankBic: '',
+      bankInstructions: '',
     },
     users: [],
     /* Shoppers. Separate from `users` so nothing that signs up on the storefront
@@ -108,6 +147,12 @@ function emptyStore() {
        answer and a half-configured mailbox loses nothing. */
     outbox: [],
     audit: [],
+    totp: [],
+    stockMovements: [],
+    backInStock: [],
+    reviews: [],
+    coupons: [],
+    paymentEvents: [],
   };
 }
 
@@ -127,6 +172,8 @@ function logAudit(store, actor, action, detail) {
 
 module.exports = {
   STORE_VERSION,
+  SCHEMA_VERSION,
+  COLLECTION_KEYS,
   nowIso,
   id,
   slugify,

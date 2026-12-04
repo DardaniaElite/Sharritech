@@ -8,25 +8,15 @@
 const { html, raw, formatPrice, formatDate, formatDateTime, initials, qs, truncate } = require('./helpers');
 const { icon } = require('./icons');
 const { thumbFor } = require('../image');
+const security = require('../security');
+const rbac = require('../rbac');
 
 /* --------------------------------------------------------------- layout */
 
-const NAV = [
-  { href: '/admin', icon: 'chart', label: 'Përmbledhje', key: 'dashboard' },
-  { href: '/admin/produktet', icon: 'box', label: 'Produktet', key: 'products' },
-  { href: '/admin/kategorite', icon: 'grid', label: 'Kategoritë', key: 'categories' },
-  { href: '/admin/porosite', icon: 'cart', label: 'Porositë', key: 'orders' },
-  { href: '/admin/turne', icon: 'clock', label: 'Turne', key: 'shifts' },
-  { href: '/dorezimi', icon: 'truck', label: 'Dorëzimi', key: 'courier' },
-  { href: '/admin/mesazhet', icon: 'inbox', label: 'Mesazhet', key: 'messages' },
-  { href: '/admin/email', icon: 'mail', label: 'Email-et', key: 'outbox' },
-  { href: '/admin/cilesimet', icon: 'cog', label: 'Cilësimet', key: 'settings' },
-  { href: '/admin/siguria', icon: 'shield', label: 'Siguria', key: 'security' },
-  { href: '/admin/llogaria', icon: 'user', label: 'Llogaria', key: 'account' },
-];
-
 function adminLayout({ title, active, user, stats, body, flash, topActions = '', wide = false }) {
-  const nav = NAV.map(
+  /* Navigation is filtered by the signed-in role's permissions, so a staff
+     member never sees a link that would 403 on click. */
+  const nav = rbac.navFor(user.role).map(
     (item) => html`
       <a href="${item.href}" ${raw(active === item.key ? 'aria-current="page"' : '')}>
         ${raw(icon(item.icon, { size: 18 }))}
@@ -126,7 +116,16 @@ function googleMark() {
   </svg>`;
 }
 
-function loginPage({ csrf, error, notice, username = '', locked = false, googleReady = false }) {
+function microsoftMark() {
+  return `<svg width="18" height="18" viewBox="0 0 23 23" aria-hidden="true" focusable="false">
+    <rect x="1" y="1" width="10" height="10" fill="#f25022"/>
+    <rect x="12" y="1" width="10" height="10" fill="#7fba00"/>
+    <rect x="1" y="12" width="10" height="10" fill="#00a4ef"/>
+    <rect x="12" y="12" width="10" height="10" fill="#ffb900"/>
+  </svg>`;
+}
+
+function loginPage({ csrf, error, notice, username = '', locked = false, googleReady = false, microsoftReady = false }) {
   return html`<!DOCTYPE html>
 <html lang="sq">
 <head>
@@ -170,12 +169,21 @@ function loginPage({ csrf, error, notice, username = '', locked = false, googleR
         </button>
       </form>
 
-      ${googleReady
+      ${googleReady || microsoftReady
         ? html`
           <div class="login-or"><span>ose</span></div>
-          <a class="btn btn-block btn-ghost login-google" href="/admin/google">
-            ${raw(googleMark())} Vazhdo me Google
-          </a>
+          ${googleReady
+            ? html`
+              <a class="btn btn-block btn-ghost login-google" href="/admin/google">
+                ${raw(googleMark())} Vazhdo me Google
+              </a>`
+            : ''}
+          ${microsoftReady
+            ? html`
+              <a class="btn btn-block btn-ghost login-microsoft" href="/admin/microsoft">
+                ${raw(microsoftMark())} Vazhdo me Microsoft
+              </a>`
+            : ''}
           <p class="tiny muted mt-10 text-center">
             Vetëm adresa e regjistruar si personel pranohet. Kjo nuk krijon llogari.
           </p>`
@@ -634,7 +642,7 @@ function productForm({ user, stats, product, categories, flash, isNew, fieldErro
                                    formaction="/admin/produktet/${product.id}/kryesore">Kryesore</button>`}
                         <button type="submit" class="rm" name="removeImage" value="${src}"
                                 formaction="/admin/produktet/${product.id}/fshi-foto"
-                                onclick="return confirm('Të fshihet kjo foto?')" title="Fshi foton">
+                                data-confirm="Të fshihet kjo foto?" title="Fshi foton">
                           ${raw(icon('close', { size: 12 }))}
                         </button>
                       </div>
@@ -1029,7 +1037,7 @@ function verifyPage({ csrf, needsCode, needsApproval, error, deviceLabel, canApp
         <span class="brand-tag">Verifikim</span>
       </div>
 
-      ${error ? `<div class="alert alert-err" role="alert">${error}</div>` : ''}
+      ${error ? `<div class="alert alert-err" role="alert">${security.escapeHtml(error)}</div>` : ''}
 
       <form method="post" action="/admin/verifikim" class="auth-form">
         <input type="hidden" name="_csrf" value="${csrf}">
@@ -1054,7 +1062,7 @@ function verifyPage({ csrf, needsCode, needsApproval, error, deviceLabel, canApp
 
         ${needsApproval
           ? `<div class="auth-note">
-               <b>Pajisje e re: ${deviceLabel || 'e panjohur'}</b>
+               <b>Pajisje e re: ${security.escapeHtml(deviceLabel || 'e panjohur')}</b>
                <p class="tiny muted">Kjo pajisje nuk është përdorur më parë për të hyrë në admin.
                ${canApprove
                  ? 'Aprovojeni nga një pajisje tashmë e besuar te Cilësimet → Pajisjet.'
@@ -1062,7 +1070,9 @@ function verifyPage({ csrf, needsCode, needsApproval, error, deviceLabel, canApp
              </div>`
           : ''}
 
-        ${needsCode ? `<button class="btn btn-lg btn-block" type="submit">Vazhdo</button>` : ''}
+        ${needsCode || needsApproval
+          ? `<button class="btn btn-lg btn-block" type="submit">Vazhdo</button>`
+          : ''}
       </form>
 
       <a class="btn btn-ghost btn-block" href="/admin/login">Kthehu te hyrja</a>
@@ -1117,7 +1127,7 @@ function ordersPage({ user, stats, orders, filter = 'open', flash }) {
         <div class="card-box-body">
           <div class="chip-row">
             ${filters.map(
-              (code, label) => html`<a class="chip ${filter === code ? 'chip-active' : ''}"
+              ([code, label]) => html`<a class="chip ${filter === code ? 'chip-active' : ''}"
                 href="/admin/porosite${code === 'open' ? '' : `?statusi=${code}`}">${label} (${code === 'open' ? stats.open : code === 'all' ? stats.total : orders.filter((o) => o.status === code).length})</a>`
             )}
           </div>
@@ -1177,7 +1187,7 @@ function ordersPage({ user, stats, orders, filter = 'open', flash }) {
                           </form>`
                         )}
                       <form method="post" action="/admin/porosite/${order.id}/fshi"
-                            onsubmit="return confirm('Të fshihet kjo porosi?')">
+                            data-confirm="Të fshihet kjo porosi?">
                         <button class="btn btn-sm btn-ghost" type="submit">Fshi</button>
                       </form>
                     </div>
@@ -1368,7 +1378,7 @@ function shiftsPage({ user, stats, flash, shifts = [], filter = '', workers = []
                     <div class="actions">
                       ${s.status !== 'on-duty'
                         ? html`<form method="post" action="/admin/turne/${s.id}/harro"
-                                onsubmit="return confirm('Të fshihen pozicionet e këtij ndërrimi? Përmbledhja mbetet.')">
+                                data-confirm="Të fshihen pozicionet e këtij ndërrimi? Përmbledhja mbetet.">
                             <input type="hidden" name="_csrf" value="${user.__csrf}">
                             <button class="btn btn-sm btn-ghost" type="submit">Fshi pozicionet</button>
                           </form>`

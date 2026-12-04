@@ -387,21 +387,21 @@
         var row = document.createElement('li');
         row.className = 'cart-line';
         row.innerHTML =
-          '<a class="cart-line-media" href="/produkt/' + product.slug + '">' +
-          (product.image ? '<img src="' + product.image + '" alt="" width="88" height="88">' : '') +
+          '<a class="cart-line-media" href="/produkt/' + escapeHtml(product.slug) + '">' +
+          (product.image ? '<img src="' + escapeHtml(product.image) + '" alt="" width="88" height="88">' : '') +
           '</a>' +
           '<div class="cart-line-body">' +
-          '<a class="cart-line-name" href="/produkt/' + product.slug + '">' + escapeHtml(product.name) + '</a>' +
+          '<a class="cart-line-name" href="/produkt/' + escapeHtml(product.slug) + '">' + escapeHtml(product.name) + '</a>' +
           (product.brand ? '<span class="tiny muted">' + escapeHtml(product.brand) + '</span>' : '') +
           '<div class="cart-qty" role="group" aria-label="Sasia">' +
-          '<button type="button" class="qty-btn" data-qty="-1" data-id="' + product.id + '" aria-label="Hiq një">−</button>' +
+          '<button type="button" class="qty-btn" data-qty="-1" data-id="' + escapeHtml(product.id) + '" aria-label="Hiq një">−</button>' +
           '<span class="qty-value">' + line.qty + '</span>' +
-          '<button type="button" class="qty-btn" data-qty="1" data-id="' + product.id + '" aria-label="Shto një">+</button>' +
+          '<button type="button" class="qty-btn" data-qty="1" data-id="' + escapeHtml(product.id) + '" aria-label="Shto një">+</button>' +
           '</div>' +
           '</div>' +
           '<div class="cart-line-side">' +
           '<b>' + totalText + '</b>' +
-          '<button type="button" class="cart-remove" data-remove="' + product.id + '" aria-label="Hiq">×</button>' +
+          '<button type="button" class="cart-remove" data-remove="' + escapeHtml(product.id) + '" aria-label="Hiq">×</button>' +
           '</div>';
         rows.push(row);
       });
@@ -1904,5 +1904,29 @@
         if (input.form && input.value === '') input.form.submit();
       }
     });
+  });
+
+  /* Confirmations without inline handlers.
+
+     A form or button carrying `data-confirm` asks before it acts. The message
+     is read from the attribute, so the server controls the wording and the
+     markup stays free of inline JavaScript — which is both a CSP requirement
+     and easier to read. Works for submit (forms) and click (buttons/links). */
+  document.addEventListener('submit', function (event) {
+    var form = event.target;
+    if (!form || !form.hasAttribute) return;
+    var message = form.getAttribute('data-confirm');
+    if (message && !window.confirm(message)) {
+      event.preventDefault();
+    }
+  });
+  document.addEventListener('click', function (event) {
+    var el = event.target.closest ? event.target.closest('[data-confirm]') : null;
+    if (!el) return;
+    var message = el.getAttribute('data-confirm');
+    if (message && !window.confirm(message)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
   });
 })();

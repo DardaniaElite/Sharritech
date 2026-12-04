@@ -48,7 +48,9 @@ function requireAuth() {
        exists, so they cannot be behind this guard. The verification page is
        what turns a correct password into a session; redirecting it here would
        send the visitor back to the start forever. */
-    if (req.path === '/login' || req.path === '/verifikim') return next();
+    if (req.path === '/login' || req.path === '/verifikim' ||
+      req.path === '/google' || req.path === '/google/kthimi' ||
+      req.path === '/microsoft' || req.path === '/microsoft/kthimi') return next();
 
     const token = req.cookies?.[config.session.cookieName];
     const found = store.getSessionByToken(token);
@@ -91,10 +93,10 @@ function createApp() {
       threshold: 1024,
     })
   );
-  /* One document snapshot per request: a page reads the store dozens of times
-     and each read is otherwise a full deep copy. Dropped when the response
-     closes, so nothing leaks between requests. */
-  app.use(db.requestScope());
+  /* One document snapshot per request, isolated via AsyncLocalStorage: a page
+     reads the store dozens of times and each read is otherwise a full deep copy.
+     Nothing leaks between concurrent requests. */
+  app.use(db.requestScope);
   app.use(cookieParser());
   /* `extended: true` is what makes `locations[0][name]` arrive as an array of
      objects. With `extended: false` the body parser treats that name as one

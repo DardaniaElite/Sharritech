@@ -96,6 +96,12 @@ async function signedInCustomer(email = 'bleres@example.com', name = 'Test Bler�
   return c;
 }
 
+/** Fetch the checkout page and pull its CSRF token (the order form is protected). */
+async function checkoutToken(c) {
+  const html = await (await c.get('/porosit')).text();
+  return (html.match(/name="_csrf" value="([^"]+)"/) || [])[1];
+}
+
 before(async () => {
   await store.ensureSeedAdmin();
   const category = await store.createCategory({ name: 'Aspiratorë', slug: 'aspirator' });
@@ -147,6 +153,7 @@ describe('pricing is decided by the server', () => {
   test('a tampered order total on the wire is ignored too', async () => {
     const c = await signedInCustomer();
     const res = await c.post('/porosit', {
+      _csrf: await checkoutToken(c),
       name: 'Test Blerës',
       phone: '+383 45 111 222',
       email: 'bleres@example.com',
@@ -239,6 +246,7 @@ describe('bad input is refused, never stored', () => {
   test('a malformed lines field is a form error, not a crash', async () => {
     const c = await signedInCustomer('malformed@example.com');
     const res = await c.post('/porosit', {
+      _csrf: await checkoutToken(c),
       name: 'A B',
       phone: '044123456',
       email: 'malformed@example.com',
@@ -256,6 +264,7 @@ describe('a placed order reaches the shop', () => {
     const html = await res.text();
     assert.match(html, /action="\/porosit/);
     assert.match(html, /name="lines"/);
+    assert.match(html, /name="_csrf" value="[^"]+"/, 'the order form carries a CSRF token');
   });
 
   test('the cart page renders even with no items', async () => {
@@ -282,6 +291,7 @@ describe('a placed order reaches the shop', () => {
   test('a confirmed order shows its number and total', async () => {
     const c = await signedInCustomer('arben@example.com', 'Arben Krasniqi');
     const res = await c.post('/porosit', {
+      _csrf: await checkoutToken(c),
       name: 'Arben Krasniqi',
       phone: '+383 45 333 444',
       email: 'arben@example.com',
@@ -386,6 +396,7 @@ describe('an order needs an account', () => {
   test('the order remembers which customer placed it', async () => {
     const c = await signedInCustomer('owner-check@example.com', 'Owner Check');
     await c.post('/porosit', {
+      _csrf: await checkoutToken(c),
       name: 'Owner Check',
       phone: '+383 45 777 111',
       email: 'owner-check@example.com',
@@ -403,6 +414,7 @@ describe('an order needs an account', () => {
   test('a shopper sees their own order in their history', async () => {
     const c = await signedInCustomer('history@example.com', 'Histori Test');
     await c.post('/porosit', {
+      _csrf: await checkoutToken(c),
       name: 'Histori Test',
       phone: '+383 45 777 666',
       email: 'history@example.com',
@@ -416,6 +428,7 @@ describe('an order needs an account', () => {
   test('one customer cannot open another customer\'s order', async () => {
     const owner = await signedInCustomer('owner@example.com', 'Owner');
     const placed = await owner.post('/porosit', {
+      _csrf: await checkoutToken(owner),
       name: 'Owner',
       phone: '+383 45 555 444',
       email: 'owner@example.com',
@@ -441,6 +454,7 @@ describe('order emails follow the order', () => {
   test('placing an order sends the customer a copy and the shop a copy', async () => {
     const c = await signedInCustomer('mails@example.com', 'Mail Test');
     await c.post('/porosit?lang=de', {
+      _csrf: await checkoutToken(c),
       name: 'Mail Test',
       phone: '+383 45 123 000',
       email: 'mails@example.com',
@@ -461,6 +475,7 @@ describe('order emails follow the order', () => {
   test('confirmation and delivery each add one message, and only delivery is a receipt', async () => {
     const c = await signedInCustomer('flow@example.com', 'Flow Test');
     const placed = await c.post('/porosit', {
+      _csrf: await checkoutToken(c),
       name: 'Flow Test',
       phone: '+383 45 123 111',
       email: 'flow@example.com',
@@ -494,6 +509,7 @@ describe('order emails follow the order', () => {
   test('ready and cancelled are silent: no email for a status nobody asked about', async () => {
     const c = await signedInCustomer('quiet@example.com', 'Quiet Test');
     const placed = await c.post('/porosit', {
+      _csrf: await checkoutToken(c),
       name: 'Quiet Test',
       phone: '+383 45 123 222',
       email: 'quiet@example.com',

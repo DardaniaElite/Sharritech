@@ -741,7 +741,7 @@ function productDetail({ locale, settings, product, related, categories }) {
         </div>
 
         <div class="pd-panel" role="tabpanel" id="panel-shipping" aria-labelledby="tab-shipping" tabindex="0" hidden>
-          <h3 class="pd-subtitle">${t(locale, 'shipping.title')}</h3>
+          <h2 class="pd-subtitle">${t(locale, 'shipping.title')}</h2>
           <p class="pd-text">${t(locale, 'shipping.text')}</p>
           ${pickupLocations.length
             ? html`

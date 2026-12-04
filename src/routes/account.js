@@ -129,6 +129,7 @@ router.get(
           csrf: csrf.issue(),
           email: String(req.query.email || ''),
           next: safeNext(req.query.next),
+          googleReady: google.isEnabled(),
         })
         .toString(),
     });
@@ -146,7 +147,7 @@ router.post(
         status: 400,
         title: 'Hyr në llogari',
         body: accountViews
-          .signIn({ locale, csrf: csrf.issue(), error, email: String(req.body.email || ''), next })
+          .signIn({ locale, csrf: csrf.issue(), error, email: String(req.body.email || ''), next, googleReady: google.isEnabled() })
           .toString(),
       });
 
@@ -183,6 +184,7 @@ router.get('/llogaria/regjistrohu', (req, res) => {
         csrf: csrf.issue(),
         values: { email: String(req.query.email || '') },
         next: safeNext(req.query.next),
+        googleReady: google.isEnabled(),
       })
       .toString(),
   });
@@ -205,6 +207,7 @@ router.post(
             error,
             values: { name: req.body.name, email: req.body.email },
             next,
+            googleReady: google.isEnabled(),
           })
           .toString(),
       });
@@ -244,7 +247,7 @@ router.get('/llogaria', (req, res) => {
     return sendAccountPage(req, res, {
       title: 'Llogaria',
       body: accountViews
-        .signIn({ locale, csrf: csrf.issue(), next: '/llogaria' })
+        .signIn({ locale, csrf: csrf.issue(), next: '/llogaria', googleReady: google.isEnabled() })
         .toString(),
     });
   }
@@ -333,7 +336,7 @@ router.get(
       sendAccountPage(req, res, {
         status: 400,
         title: 'Hyr në llogari',
-        body: accountViews.signIn({ locale, csrf: csrf.issue(), error: message }).toString(),
+        body: accountViews.signIn({ locale, csrf: csrf.issue(), error: message, googleReady: google.isEnabled() }).toString(),
       });
 
     if (!google.isEnabled()) return res.redirect(303, `/llogaria/hyr${suffixOf(locale)}`);
@@ -455,6 +458,7 @@ router.get('/llogaria/rikthe/:token', (req, res) => {
 
 router.post(
   '/llogaria/rikthe/:token',
+  ratelimit.resetLimiter(),
   asyncHandler(async (req, res) => {
     const locale = localeOf(req);
     const t = accountViews.copy(locale);

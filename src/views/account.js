@@ -204,7 +204,8 @@ function frame({ title, subtitle, body }) {
 }
 
 /** The Google button, rendered only when the flow can actually complete. */
-function googleButton({ locale, next = '' }) {
+function googleButton({ locale, next = '', enabled = false }) {
+  if (!enabled) return '';
   const t = copy(locale);
   const query = next ? `?next=${encodeURIComponent(next)}` : '';
   return html`
@@ -217,7 +218,7 @@ function googleButton({ locale, next = '' }) {
 
 /* ------------------------------------------------------------------ sign in */
 
-function signIn({ locale, csrf = '', error = null, notice = null, email = '', next = '' }) {
+function signIn({ locale, csrf = '', error = null, notice = null, email = '', next = '', googleReady = false }) {
   const t = copy(locale);
   const suffix = langSuffix(locale);
   return frame({
@@ -245,7 +246,7 @@ function signIn({ locale, csrf = '', error = null, notice = null, email = '', ne
         </form>
 
         ${raw('<div class="account-or">')}<span>${t.or}</span>${raw('</div>')}
-        ${googleButton({ locale, next })}
+        ${googleButton({ locale, next, enabled: googleReady })}
 
         <div class="account-links">
           <a href="/llogaria/harruar${suffix}">${t.forgot}</a>
@@ -258,7 +259,7 @@ function signIn({ locale, csrf = '', error = null, notice = null, email = '', ne
 
 /* ----------------------------------------------------------------- sign up */
 
-function signUp({ locale, csrf = '', error = null, values = {}, next = '' }) {
+function signUp({ locale, csrf = '', error = null, values = {}, next = '', googleReady = false }) {
   const t = copy(locale);
   const suffix = langSuffix(locale);
   /* The domain offered in the suggestion. gmail.com is what most people here
@@ -313,7 +314,7 @@ function signUp({ locale, csrf = '', error = null, values = {}, next = '' }) {
         </form>
 
         ${raw('<div class="account-or">')}<span>${t.or}</span>${raw('</div>')}
-        ${googleButton({ locale, next })}
+        ${googleButton({ locale, next, enabled: googleReady })}
 
         <div class="account-links">
           <span>${t.haveAccount} <a href="/llogaria/hyr${suffix}">${t.signIn}</a></span>
