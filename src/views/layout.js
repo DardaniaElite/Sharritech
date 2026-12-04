@@ -349,6 +349,24 @@ function layout(ctx) {
   ${noIndex ? raw('<meta name="robots" content="noindex, nofollow">') : ''}
   <link rel="canonical" href="${canonical}">
   <meta property="og:url" content="${canonical}">
+  ${/*
+    Language alternates.
+
+    The language switcher in the header carries `hreflang` on its links, but
+    that is not enough: crawlers read the `<link rel="alternate">` tags in the
+    `<head>` to know the same page exists in other languages. Without them every
+    language version is a separate, competing document. The paths are the
+    canonical ones with the `lang` query parameter swapped, matching what the
+    switcher links to.
+  */ raw(
+    ['sq', 'en', 'de']
+      .map((code) => {
+        const href = code === (locale || 'sq') ? canonical : localeHref(path, code);
+        const absolute = href.startsWith('http') ? href : `${origin}${href}`;
+        return `<link rel="alternate" hreflang="${code}" href="${absolute}">`;
+      })
+      .join('\n  ')
+  )}
   <link rel="stylesheet" href="/css/site.css">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <!-- The .ico is the fallback for browsers that ignore SVG icons; the

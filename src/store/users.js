@@ -116,8 +116,12 @@ function getSessionByToken(token) {
   const session = db.read().sessions.find((s) => s.tokenHash === hash);
   if (!session) return null;
   if (new Date(session.expiresAt).getTime() <= Date.now()) return null;
+  /* A staff session never accepts a customer session token: the two live in the
+     same collection so one expiry sweep serves both, but the admin guard must
+     not be satisfiable with a shopper cookie. */
+  if (session.kind === 'customer') return null;
   const user = findUserById(session.userId);
-  if (!user) return null;
+  if (!user || user.disabledAt) return null;
   return { session, user };
 }
 
@@ -143,6 +147,8 @@ async function login(username, password, meta = {}) {
   const hash = user ? user.passwordHash : '$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvaliduO';
   const ok = security.verifyPassword(password, hash);
   if (!user || !ok) return null;
+  // A disabled account must not sign in, even with the correct password.
+  if (user.disabledAt) return null;
 
   await db.mutate((s) => {
     db.logAudit(s, user.username, 'auth.login', `ip=${meta.ip || '?'}`);
@@ -262,6 +268,7 @@ async function startStaffSession(userId, meta = {}) {
       kind: 'staff',
       userId,
       tokenHash: security.hashToken(token),
+      csrf: security.newSessionToken().slice(0, 32),
       createdAt: db.nowIso(),
       expiresAt,
       ip: String(meta.ip || ''),

@@ -100,7 +100,7 @@ function cart({ locale }) {
  * see what they are about to order, and the form posts only ids and quantities.
  * Names and prices travel back from the server.
  */
-function checkout({ locale, branches, error = null, shopper = null }) {
+function checkout({ locale, branches, error = null, shopper = null, csrf = '' }) {
   const suffix = langSuffix(locale);
 
   return html`
@@ -214,6 +214,7 @@ function checkout({ locale, branches, error = null, shopper = null }) {
             <p class="tiny muted">${t(locale, 'checkout.confirmNote')}</p>
           </aside>
 
+          <input type="hidden" name="_csrf" value="${csrf}">
           <input type="hidden" name="lines" value="" data-checkout-lines-input>
         </form>
       </div>

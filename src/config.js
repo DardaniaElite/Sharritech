@@ -31,8 +31,11 @@ const config = {
   // Public base URL, used for absolute links in sitemap / og:url
   publicUrl: (process.env.PUBLIC_URL || '').replace(/\/+$/, ''),
 
-  // Where the editable content lives (JSON). Keep this on a persistent volume in production.
+  // Where the editable content lives. Keep this on a persistent volume in production.
   dataDir: path.resolve(ROOT, process.env.DATA_DIR || 'data'),
+
+  // Storage backend: `json` (data/store.json) or `sqlite` (data/store.db).
+  dbBackend: (process.env.DB_BACKEND || 'json').trim().toLowerCase(),
 
   // Uploaded product photos.
   uploadDir: path.resolve(ROOT, process.env.UPLOAD_DIR || 'uploads'),

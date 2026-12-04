@@ -31,6 +31,12 @@ RUN apt-get update \
 # ---------------------------------------------------------------- build
 FROM deps AS build
 # The whole app is needed here only to seed the catalogue into the image.
+# Seed into /app/data, not /data: the runtime stage copies /app/data from here,
+# and the base stage's DATA_DIR=/data would otherwise write the seeded store to
+# /data where this COPY cannot see it — leaving the image with no catalogue.
+ENV DATA_DIR=/app/data \
+    UPLOAD_DIR=/app/data/uploads \
+    LOG_DIR=/app/data/logs
 COPY . .
 RUN npm run migrate -- --apply || echo "no legacy catalogue to import"
 

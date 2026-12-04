@@ -478,7 +478,7 @@ router.get('/porosit', (req, res) => {
     description: ctx.settings.tagline,
     noIndex: true,
     body: cartViews
-      .checkout({ locale: ctx.locale, branches, shopper })
+      .checkout({ locale: ctx.locale, branches, shopper, csrf: csrf.issue() })
       .toString(),
   });
 });
@@ -546,6 +546,28 @@ router.post('/porosit', ratelimit.orderLimiter(), async (req, res, next) => {
       return res.redirect(303, `/llogaria/hyr?next=${encodeURIComponent('/porosit')}`);
     }
 
+    /* The order form carries a stateless HMAC token. A forged or expired one is
+       refused before anything is written, so a cross-site POST cannot place an
+       order even though the browser would happily send the session cookie. */
+    if (!csrf.verify(req.body._csrf)) {
+      return sendPage(req, res, {
+        status: 403,
+        title: 'Porosit',
+        description: ctx.settings.tagline,
+        noIndex: true,
+        body: cartViews
+          .checkout({
+            locale: ctx.locale,
+            branches: (Array.isArray(ctx.settings.locations) ? ctx.settings.locations : []).filter(
+              (loc) => loc && loc.name
+            ),
+            error: 'Formulari ka skaduar. Provoni përsëri.',
+            csrf: csrf.issue(),
+          })
+          .toString(),
+      });
+    }
+
     const result = await store.createOrder(
       {
         customerId: shopper.id,
@@ -577,6 +599,7 @@ router.post('/porosit', ratelimit.orderLimiter(), async (req, res, next) => {
               (loc) => loc && loc.name
             ),
             error: result.error,
+            csrf: csrf.issue(),
           })
           .toString(),
       });
@@ -599,6 +622,19 @@ router.get('/porosit/konfirmuar/:id', (req, res) => {
   const ctx = pageContext(req);
   const order = store.getOrder(req.params.id);
   if (!order) {
+    return sendPage(req, res, {
+      status: 404,
+      title: '404',
+      noIndex: true,
+      body: pages.notFound({ locale: ctx.locale, categories: ctx.categories }).toString(),
+    });
+  }
+  /* The confirmation id is the order id, which is also the link a customer may
+     bookmark. It must not open anyone else's order, so the page is shown only to
+     the signed-in buyer who placed it. A customer whose session lapsed still
+     sees the order in their account history. */
+  const shopper = shopperFor(req);
+  if (!shopper || order.customerId !== shopper.id) {
     return sendPage(req, res, {
       status: 404,
       title: '404',

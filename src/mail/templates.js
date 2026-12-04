@@ -26,6 +26,12 @@
  */
 
 const { formatPrice } = require('../views/helpers');
+const { escapeHtml } = require('../security');
+
+/** Escape a value for safe interpolation into HTML email content. */
+function esc(value) {
+  return escapeHtml(value);
+}
 
 const BRAND = 'SharriTech';
 
@@ -199,7 +205,7 @@ function lineRow(line, t) {
   return (
     `<tr>` +
     `<td style="padding:12px 0;border-bottom:1px solid #f0ece8;font:14px/1.5 Arial,sans-serif;color:#1c1917">` +
-    `<b>${line.name}</b>` +
+    `<b>${esc(line.name)}</b>` +
     `<div style="font:12px/1.6 Arial,sans-serif;color:#78716c">${t.qty}: ${line.qty}</div>` +
     `</td>` +
     `<td align="right" style="padding:12px 0;border-bottom:1px solid #f0ece8;font:14px/1.5 Arial,sans-serif;color:#1c1917;white-space:nowrap">` +
@@ -272,7 +278,7 @@ function body({ order, locale, heading, intro, shop, receipt = false }) {
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
           <tr>
             <td style="font:13px/1.6 Arial,sans-serif;color:#78716c">${t.orderNumber}</td>
-            <td align="right" style="font:600 14px/1.6 Arial,sans-serif;color:#1c1917">${order.number}</td>
+            <td align="right" style="font:600 14px/1.6 Arial,sans-serif;color:#1c1917">${esc(order.number)}</td>
           </tr>
           <tr>
             <td style="font:13px/1.6 Arial,sans-serif;color:#78716c">${t.date}</td>
@@ -311,9 +317,9 @@ function body({ order, locale, heading, intro, shop, receipt = false }) {
         ${order.fulfilment === 'delivery' ? t.deliveryAddress : t.pickup}
       </td></tr>
       <tr><td style="font:14px/1.8 Arial,sans-serif;color:#57534e">
-        ${order.name || ''}${address ? `<br>${address}` : ''}<br>
-        ${order.phone ? `${order.phone}<br>` : ''}
-        ${order.email ? order.email : ''}
+        ${esc(order.name || '')}${address ? `<br>${esc(address)}` : ''}<br>
+        ${order.phone ? `${esc(order.phone)}<br>` : ''}
+        ${order.email ? esc(order.email) : ''}
       </td></tr>
     </table>
   </td></tr>
@@ -335,15 +341,15 @@ function body({ order, locale, heading, intro, shop, receipt = false }) {
   ${order.note
     ? `<tr><td style="padding:16px 28px 0">
     <div style="font:13px/1.7 Arial,sans-serif;color:#78716c">${t.note}</div>
-    <div style="font:13px/1.8 Arial,sans-serif;color:#57534e">${order.note}</div>
+    <div style="font:13px/1.8 Arial,sans-serif;color:#57534e">${esc(order.note)}</div>
   </td></tr>`
     : ''}
 
   <tr><td style="padding:24px 28px 28px">
     <p style="margin:0;font:13px/1.7 Arial,sans-serif;color:#78716c">
       ${t.questions}<br>
-      ${shop.phone ? `<a href="tel:${String(shop.phone).replace(/\s/g, '')}" style="color:#c2410c;text-decoration:none;font-weight:600">${shop.phone}</a>` : ''}
-      ${shop.email ? ` · <a href="mailto:${shop.email}" style="color:#c2410c;text-decoration:none">${shop.email}</a>` : ''}
+      ${shop.phone ? `<a href="tel:${String(shop.phone).replace(/\s/g, '')}" style="color:#c2410c;text-decoration:none;font-weight:600">${esc(shop.phone)}</a>` : ''}
+      ${shop.email ? ` · <a href="mailto:${shop.email}" style="color:#c2410c;text-decoration:none">${esc(shop.email)}</a>` : ''}
     </p>
   </td></tr>
 
@@ -434,13 +440,13 @@ function shopMessage(order, shop = {}) {
     order,
     locale: 'sq',
     heading: `Porosi e re: ${order.number}`,
-    intro: `${order.name || 'Klient'} ka bërë një porosi. ${t.questions} ${shop.phone || ''}`,
+    intro: `${esc(order.name || 'Klient')} ka bërë një porosi. ${t.questions} ${esc(shop.phone || '')}`,
     shop,
     receipt: true,
   });
   return {
     to: shop.orderInbox || '',
-    subject: `Porosi e re ${order.number} — ${price(order.subtotal)}`,
+    subject: `Porosi e re ${esc(order.number)} — ${price(order.subtotal)}`,
     html: markup,
     text: toText(markup),
     kind: 'order-shop',

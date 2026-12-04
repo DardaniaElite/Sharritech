@@ -200,6 +200,8 @@ module.exports = {
   read: backend.read,
   mutate: backend.mutate,
   save: backend.save,
+  close: backend.close,
+  isEmpty: backend.isEmpty,
   STORE_FILE,
   STORE_VERSION,
   nowIso,

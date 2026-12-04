@@ -129,6 +129,21 @@ function searchLimiter() {
   });
 }
 
+/**
+ * Password reset: the endpoint that spends a reset token.
+ *
+ * The token is single-use, but a brute-force attempt against a guessed token
+ * still deserves its own budget, separate from the login lockout.
+ */
+function resetLimiter() {
+  return makeLimiter({
+    windowMs: config.rateLimit.windowMs,
+    max: config.rateLimit.login,
+    message: 'Shumë përpjekje për t\'ia ndryshuar fjalëkalimin. Provoni më vonë.',
+    keyPrefix: 'reset',
+  });
+}
+
 module.exports = {
   makeLimiter,
   generalLimiter,
@@ -136,4 +151,5 @@ module.exports = {
   orderLimiter,
   formLimiter,
   searchLimiter,
+  resetLimiter,
 };

@@ -16,10 +16,13 @@ const totp = require('../totp');
 const db = require('../db');
 const security = require('../security');
 const csrf = require('../csrf');
+const google = require('../google');
+const microsoft = require('../microsoft');
 const uploads = require('../uploads');
 const views = require('../views/admin');
 const { validate, schemas } = require('../validation');
 const ratelimit = require('../ratelimit');
+const rbac = require('../rbac');
 const { audit, logger } = require('../logger');
 
 
@@ -56,7 +59,7 @@ for (const method of ['get', 'post']) {
  */
 function signValue(value) {
   const payload = Buffer.from(JSON.stringify(value)).toString('base64url');
-  const sig = security.hashToken(`${payload}${req_secret()}`).slice(0, 16);
+  const sig = crypto.createHmac('sha256', req_secret()).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
 
@@ -64,7 +67,8 @@ function readSigned(raw) {
   if (!raw) return null;
   const [payload, sig] = String(raw).split('.');
   if (!payload || !sig) return null;
-  if (security.hashToken(`${payload}${req_secret()}`).slice(0, 16) !== sig) return null;
+  const expected = crypto.createHmac('sha256', req_secret()).update(payload).digest('base64url');
+  if (!security.safeEqual(sig, expected)) return null;
   try {
     return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
   } catch {
@@ -291,97 +295,114 @@ const STAFF_OAUTH_COOKIE = 'st_staff_oauth';
  * refusal rather than an account. Customer accounts and staff accounts remain
  * separate tables, and this route never reads the customer one.
  */
-router.get('/google', (req, res) => {
-  const google = require('../google');
-  if (!google.isEnabled()) {
-    return sendView(res, views.loginPage({
-      csrf: csrf.issue(),
-      error: 'Hyrja me Google nuk është konfiguruar për këtë instalim. Përdorni fjalëkalimin.',
-    }), 400);
-  }
+/**
+ * Build the start + callback routes for one staff OAuth provider.
+ *
+ * Both providers follow the same shape: start issues a `state` + PKCE verifier
+ * in short-lived cookies, the callback checks `state`, exchanges the code
+ * server-to-server, and only accepts an address already recorded on a staff
+ * account. The cookies are namespaced per provider so enabling both at once
+ * does not let one flow's state satisfy the other's callback.
+ */
+function staffOAuthRoutes(provider, mod, label, basePath) {
+  const stateCookie = `${STAFF_OAUTH_COOKIE}_${provider}_s`;
+  const verifierCookie = `${STAFF_OAUTH_COOKIE}_${provider}_v`;
+  const cookiePath = `/admin/${basePath}`;
 
-  const attempt = google.newAttempt();
-  const options = {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: config.session.secure,
-    maxAge: 10 * 60 * 1000,
-    path: '/admin/google',
-  };
-  res.cookie(`${STAFF_OAUTH_COOKIE}_s`, attempt.state, options);
-  res.cookie(`${STAFF_OAUTH_COOKIE}_v`, attempt.verifier, options);
-  return res.redirect(303, google.authorizeUrl(attempt));
-});
-
-router.get('/google/kthimi', async (req, res, next) => {
-  try {
-    const google = require('../google');
-    const fail = (message) =>
-      sendView(res, views.loginPage({ csrf: csrf.issue(), error: message }), 400);
-
-    if (!google.isEnabled()) return res.redirect(303, '/admin/login');
-
-    /* The owner pressed "cancel" on the provider's screen. Not an error. */
-    if (req.query.error) return res.redirect(303, '/admin/login');
-
-    const state = String(req.query.state || '');
-    const expected = String(req.cookies?.[`${STAFF_OAUTH_COOKIE}_s`] || '');
-    const verifier = String(req.cookies?.[`${STAFF_OAUTH_COOKIE}_v`] || '');
-    for (const name of [`${STAFF_OAUTH_COOKIE}_s`, `${STAFF_OAUTH_COOKIE}_v`]) {
-      res.clearCookie(name, { path: '/admin/google' });
+  router.get(`/${basePath}`, (req, res) => {
+    if (!mod.isEnabled()) {
+      return sendView(res, views.loginPage({
+        csrf: csrf.issue(),
+        error: `Hyrja me ${label} nuk është konfiguruar për këtë instalim. Përdorni fjalëkalimin.`,
+      }), 400);
     }
 
-    if (!state || !expected || state !== expected || !verifier) {
-      logger.warn({ ip: req.ip }, 'staff oauth: state mismatch');
-      return fail('Kërkesa skadoi. Provoni përsëri.');
+    const attempt = mod.newAttempt();
+    const options = {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: config.session.secure,
+      maxAge: 10 * 60 * 1000,
+      path: cookiePath,
+    };
+    res.cookie(stateCookie, attempt.state, options);
+    res.cookie(verifierCookie, attempt.verifier, options);
+    return res.redirect(303, mod.authorizeUrl(attempt));
+  });
+
+  router.get(`/${basePath}/kthimi`, async (req, res, next) => {
+    try {
+      const fail = (message) =>
+        sendView(res, views.loginPage({ csrf: csrf.issue(), error: message }), 400);
+
+      if (!mod.isEnabled()) return res.redirect(303, '/admin/login');
+
+      /* The owner pressed "cancel" on the provider's screen. Not an error. */
+      if (req.query.error) return res.redirect(303, '/admin/login');
+
+      const state = String(req.query.state || '');
+      const expected = String(req.cookies?.[stateCookie] || '');
+      const verifier = String(req.cookies?.[verifierCookie] || '');
+      for (const name of [stateCookie, verifierCookie]) {
+        res.clearCookie(name, { path: cookiePath });
+      }
+
+      if (!state || !expected || state !== expected || !verifier) {
+        logger.warn({ ip: req.ip, provider }, 'staff oauth: state mismatch');
+        return fail('Kërkesa skadoi. Provoni përsëri.');
+      }
+
+      const exchanged = await mod.exchangeCode(req.query.code, verifier);
+      if (!exchanged.ok) return fail(exchanged.error);
+
+      const claims = exchanged.claims;
+      if (claims.email_verified === false) {
+        return fail('Adresa e emailit nuk është e verifikuar te ofruesi.');
+      }
+
+      const found = store.findByVerifiedEmail(claims.email, claims.sub);
+      if (!found.ok) {
+        /* Deliberately vague about *which* check failed when logged, but clear to
+           the person in front of the screen. An attacker learns nothing about
+           which addresses are staff; an owner learns exactly what to fix. */
+        audit('staff.oauth.refused', { email: String(claims.email || '').slice(0, 80), ip: req.ip, provider });
+        return fail(found.error);
+      }
+
+      const user = found.user;
+      if (!user.providerSubject) {
+        await store.bindProviderSubject(user.id, claims.sub, provider);
+      }
+
+      const { trusted, needsCode, needsApproval } = challengeFor(req, user);
+      const session = await store.startStaffSession(user.id, {
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      if (needsCode || needsApproval) {
+        /* Same rule as the password route: identity is established, the session
+           is thrown away, and the challenge decides. A provider sign-in does
+           not skip the second factor — that would make the weaker door the way
+           in. */
+        await store.destroySession(session.token);
+        res.clearCookie(config.session.cookieName, { path: '/' });
+        await parkChallenge(req, res, user, { needsCode, needsApproval });
+        audit('auth.challenge', { username: user.username, via: provider, ip: req.ip });
+        return res.redirect(303, '/admin/verifikim');
+      }
+
+      await establishSession(req, res, session, trusted);
+      audit('auth.login', { username: user.username, via: provider, ip: req.ip });
+      return res.redirect(303, user.mustChangePassword ? '/admin/llogaria' : '/admin');
+    } catch (error) {
+      return next(error);
     }
+  });
+}
 
-    const exchanged = await google.exchangeCode(req.query.code, verifier);
-    if (!exchanged.ok) return fail(exchanged.error);
-
-    const claims = exchanged.claims;
-    if (claims.email_verified === false) {
-      return fail('Adresa e emailit nuk është e verifikuar te ofruesi.');
-    }
-
-    const found = store.findByVerifiedEmail(claims.email, claims.sub);
-    if (!found.ok) {
-      /* Deliberately vague about *which* check failed when logged, but clear to
-         the person in front of the screen. An attacker learns nothing about
-         which addresses are staff; an owner learns exactly what to fix. */
-      audit('staff.oauth.refused', { email: String(claims.email || '').slice(0, 80), ip: req.ip });
-      return fail(found.error);
-    }
-
-    const user = found.user;
-    if (!user.providerSubject) {
-      await store.bindProviderSubject(user.id, claims.sub, 'google');
-    }
-
-    const { trusted, needsCode, needsApproval } = challengeFor(req, user);
-    const session = await store.startStaffSession(user.id, {
-      ip: req.ip,
-      userAgent: req.headers['user-agent'],
-    });
-
-    if (needsCode || needsApproval) {
-      /* Same rule as the password route: identity is established, the session
-         is thrown away, and the challenge decides. A Google sign-in does not
-         skip the second factor — that would make the weaker door the way in. */
-      await store.destroySession(session.token);
-      res.clearCookie(config.session.cookieName, { path: '/' });
-      await parkChallenge(req, res, user, { needsCode, needsApproval });
-      audit('auth.challenge', { username: user.username, via: 'google', ip: req.ip });
-      return res.redirect(303, '/admin/verifikim');
-    }
-
-    await establishSession(req, res, session, trusted);
-    audit('auth.login', { username: user.username, via: 'google', ip: req.ip });
-    return res.redirect(303, user.mustChangePassword ? '/admin/llogaria' : '/admin');
-  } catch (error) {
-    return next(error);
-  }
-});
+staffOAuthRoutes('google', google, 'Google', 'google');
+staffOAuthRoutes('microsoft', microsoft, 'Microsoft', 'microsoft');
 
 /* ---------------------------------------------------------------- login */
 
@@ -391,7 +412,8 @@ router.get('/login', (req, res) => {
   const noUsers = db.read().users.length === 0;
   sendView(res, views.loginPage({
     csrf: csrf.issue(),
-    googleReady: require('../google').isEnabled(),
+    googleReady: google.isEnabled(),
+    microsoftReady: microsoft.isEnabled(),
     notice: noUsers
       ? 'Nuk ka llogari administrimi. Rinisni serverin (ose ekzekutoni npm run admin:reset) për të krijuar një llogari.'
       : req.query.sesion === '1' ? 'Sesioni skadoi. Hyni përsëri.' : null,
@@ -663,7 +685,7 @@ router.get('/', (req, res) => {
 
 /* -------------------------------------------------------------- products */
 
-router.get('/produktet', (req, res) => {
+router.get('/produktet', rbac.requirePermission('catalog.read'), (req, res) => {
   const filters = {
     q: String(req.query.q || '').slice(0, 80),
     category: String(req.query.category || '').slice(0, 60),
@@ -696,9 +718,25 @@ router.get('/produktet', (req, res) => {
   });
 });
 
-router.get('/produktet/eksport', (req, res) => {
+router.get('/produktet/eksport', rbac.requirePermission('catalog.read'), (req, res) => {
   const rows = store.listProducts({ perPage: 500, includeHidden: true }).items;
   const header = ['name', 'brand', 'category', 'price', 'warranty', 'barcode', 'slug', 'stock', 'hidden'];
+
+  /**
+   * One CSV cell.
+   *
+   * A leading `=`, `+`, `-`, `@`, tab or carriage return turns a cell into a
+   * formula or a DDE command when the file is opened in a spreadsheet. The
+   * fields here come from the shop's own catalogue, so they are trusted in
+   * theory — but a product named `=cmd|...` opened in a spreadsheet is a
+   * stored-XSS-class bug, and this is the cheap fix.
+   */
+  function cell(value) {
+    const text = String(value ?? '');
+    const guarded = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+    return `"${guarded.replace(/"/g, '""')}"`;
+  }
+
   const csv = [header.join(',')]
     .concat(
       rows.map((p) =>
@@ -713,7 +751,7 @@ router.get('/produktet/eksport', (req, res) => {
           p.stock,
           p.hidden ? '1' : '0',
         ]
-          .map((value) => `"${String(value ?? '').replace(/"/g, '""')}"`)
+          .map(cell)
           .join(',')
       )
     )
@@ -721,7 +759,7 @@ router.get('/produktet/eksport', (req, res) => {
   res.type('text/csv').attachment('sharritech-produktet.csv').send(`\ufeff${csv}`);
 });
 
-router.get('/produktet/i-re', (req, res) => {
+router.get('/produktet/i-re', rbac.requirePermission('catalog.write'), (req, res) => {
   renderAdmin(req, res, views.productForm, {
     product: { images: [], specs: [], stock: 'in' },
     categories: store.listCategories(),
@@ -729,7 +767,7 @@ router.get('/produktet/i-re', (req, res) => {
   });
 });
 
-router.post('/produktet/i-re', upload.array('images', config.uploads.maxFiles), async (req, res, next) => {
+router.post('/produktet/i-re', rbac.requirePermission('catalog.write'), upload.array('images', config.uploads.maxFiles), async (req, res, next) => {
   try {
     if (!assertCsrf(req, res)) return;
 
@@ -772,7 +810,7 @@ router.post('/produktet/i-re', upload.array('images', config.uploads.maxFiles), 
   }
 });
 
-router.get('/produktet/:id', (req, res) => {
+router.get('/produktet/:id', rbac.requirePermission('catalog.read'), (req, res) => {
   const product = store.getProduct(req.params.id);
   if (!product) return res.redirect(303, '/admin/produktet');
   renderAdmin(req, res, views.productForm, {
@@ -782,7 +820,7 @@ router.get('/produktet/:id', (req, res) => {
   });
 });
 
-router.post('/produktet/:id', upload.array('images', config.uploads.maxFiles), async (req, res, next) => {
+router.post('/produktet/:id', rbac.requirePermission('catalog.write'), upload.array('images', config.uploads.maxFiles), async (req, res, next) => {
   try {
     if (!assertCsrf(req, res)) return;
     const existing = store.getProduct(req.params.id);
@@ -822,14 +860,14 @@ router.post('/produktet/:id', upload.array('images', config.uploads.maxFiles), a
   }
 });
 
-router.post('/produktet/:id/fshi', async (req, res) => {
+router.post('/produktet/:id/fshi', rbac.requirePermission('catalog.write'), async (req, res) => {
   const result = await store.deleteProduct(req.params.id, req.user.username);
   audit('product.deleted', { id: req.params.id });
   setFlash(res, result.ok ? 'ok' : 'error', result.ok ? 'Produkti u fshi.' : result.error);
   res.redirect(303, '/admin/produktet');
 });
 
-router.post('/produktet/:id/fshi-foto', async (req, res) => {
+router.post('/produktet/:id/fshi-foto', rbac.requirePermission('catalog.write'), async (req, res) => {
   const product = store.getProduct(req.params.id);
   const target = String(req.body.removeImage || '');
   if (!product || !product.images.includes(target)) {
@@ -843,7 +881,7 @@ router.post('/produktet/:id/fshi-foto', async (req, res) => {
   res.redirect(303, `/admin/produktet/${product.id}`);
 });
 
-router.post('/produktet/:id/kryesore', async (req, res) => {
+router.post('/produktet/:id/kryesore', rbac.requirePermission('catalog.write'), async (req, res) => {
   const product = store.getProduct(req.params.id);
   const target = String(req.body.makePrimary || '');
   if (!product || !product.images.includes(target)) {
@@ -858,11 +896,11 @@ router.post('/produktet/:id/kryesore', async (req, res) => {
 
 /* ------------------------------------------------------------ categories */
 
-router.get('/kategorite', (req, res) => {
+router.get('/kategorite', rbac.requirePermission('catalog.read'), (req, res) => {
   renderAdmin(req, res, views.categoriesPage, { categories: store.listCategories() });
 });
 
-router.post('/kategorite', async (req, res) => {
+router.post('/kategorite', rbac.requirePermission('catalog.write'), async (req, res) => {
   const parsed = validate(schemas.category, req.body);
   if (!parsed.ok) {
     setFlash(res, 'error', parsed.message);
@@ -873,7 +911,7 @@ router.post('/kategorite', async (req, res) => {
   res.redirect(303, '/admin/kategorite');
 });
 
-router.post('/kategorite/:id', async (req, res) => {
+router.post('/kategorite/:id', rbac.requirePermission('catalog.write'), async (req, res) => {
   const parsed = validate(schemas.category, req.body);
   if (!parsed.ok) {
     setFlash(res, 'error', parsed.message);
@@ -884,7 +922,7 @@ router.post('/kategorite/:id', async (req, res) => {
   res.redirect(303, '/admin/kategorite');
 });
 
-router.post('/kategorite/:id/fshi', async (req, res) => {
+router.post('/kategorite/:id/fshi', rbac.requirePermission('catalog.write'), async (req, res) => {
   const result = await store.deleteCategory(req.params.id, req.user.username);
   setFlash(
     res,
@@ -898,7 +936,7 @@ router.post('/kategorite/:id/fshi', async (req, res) => {
 
 /* -------------------------------------------------------------- messages */
 
-router.get('/porosite', (req, res) => {
+router.get('/porosite', rbac.requirePermission('orders.read'), (req, res) => {
   const allowed = ['open', 'new', 'confirmed', 'ready', 'delivered', 'cancelled', 'all'];
   const filter = allowed.includes(String(req.query.statusi || '')) ? String(req.query.statusi) : 'open';
   renderAdmin(req, res, views.ordersPage, {
@@ -907,7 +945,7 @@ router.get('/porosite', (req, res) => {
   });
 });
 
-router.post('/porosite/:id/statusi', async (req, res) => {
+router.post('/porosite/:id/statusi', rbac.requirePermission('orders.write'), async (req, res) => {
   const result = await store.setOrderStatus(req.params.id, String(req.body.statusi || ''), {
     by: req.user.username,
   });
@@ -915,7 +953,7 @@ router.post('/porosite/:id/statusi', async (req, res) => {
   res.redirect(303, '/admin/porosite');
 });
 
-router.post('/porosite/:id/fshi', async (req, res) => {
+router.post('/porosite/:id/fshi', rbac.requirePermission('orders.write'), async (req, res) => {
   const result = await store.deleteOrder(req.params.id);
   setFlash(res, result.ok ? 'ok' : 'error', result.ok ? 'Porosia u fshi.' : result.error);
   res.redirect(303, '/admin/porosite');
@@ -928,7 +966,7 @@ router.post('/porosite/:id/fshi', async (req, res) => {
  * does not let an admin start, end or edit a worker's shift, because a time
  * record that the boss can rewrite is not a time record.
  */
-router.get('/turne', (req, res) => {
+router.get('/turne', rbac.requirePermission('users.read'), (req, res) => {
   const shifts = require('../store/shifts');
   const filter = String(req.query.punetori || '');
   const staff = (db.read().users || []).filter((u) => u.role === 'courier' || u.role === 'admin');
@@ -949,7 +987,7 @@ router.get('/turne', (req, res) => {
  * password is generated and shown once, because the worker is expected to sign
  * in with Google anyway.
  */
-router.post('/turne/kerkesa/:id/prano', async (req, res) => {
+router.post('/turne/kerkesa/:id/prano', rbac.requirePermission('users.write'), async (req, res) => {
   const shifts = require('../store/shifts');
   const users = require('../store/users');
   const requests = shifts.listRequests({ status: 'all' });
@@ -994,7 +1032,7 @@ router.post('/turne/kerkesa/:id/prano', async (req, res) => {
   res.redirect(303, '/admin/turne');
 });
 
-router.post('/turne/kerkesa/:id/refuzo', async (req, res) => {
+router.post('/turne/kerkesa/:id/refuzo', rbac.requirePermission('users.write'), async (req, res) => {
   const shifts = require('../store/shifts');
   const result = await shifts.decideRequest(req.params.id, 'declined', viewUser(req).username);
   setFlash(res, result.ok ? 'ok' : 'error', result.ok ? 'Kërkesa u refuzua.' : result.error);
@@ -1002,7 +1040,7 @@ router.post('/turne/kerkesa/:id/refuzo', async (req, res) => {
 });
 
 /** Drop the positions of one shift, keep its summary. */
-router.post('/turne/:id/harro', async (req, res) => {
+router.post('/turne/:id/harro', rbac.requirePermission('users.write'), async (req, res) => {
   const shifts = require('../store/shifts');
   await shifts.forgetShift(req.params.id, viewUser(req).username);
   setFlash(res, 'ok', 'Pozicionet e ndërrimit u fshinë. Përmbledhja mbeti.');
@@ -1011,14 +1049,14 @@ router.post('/turne/:id/harro', async (req, res) => {
 
 /* --------------------------------------------------------------- outbox */
 
-router.get('/email', (req, res) => {
+router.get('/email', rbac.requirePermission('mail.read'), (req, res) => {
   const mail = require('../mail');
   /* The last diagnostic and the last test result are read back from the flash
      cookie rather than made part of the URL: a mail host's error text belongs
      to this screen, and a redirect keeps the POST from being replayed on
      refresh. */
-  const diag = takeOnce(req, 'mailDiag');
-  const testResult = takeOnce(req, 'mailTest');
+  const diag = takeOnce(req, res, 'mailDiag');
+  const testResult = takeOnce(req, res, 'mailTest');
   renderAdmin(req, res, views.outboxPage, {
     messages: mail.recent(100),
     configured: mail.isConfigured(),
@@ -1032,7 +1070,7 @@ router.get('/email', (req, res) => {
 });
 
 /* Check the connection without sending anything. */
-router.post('/email/kontrollo', async (req, res) => {
+router.post('/email/kontrollo', rbac.requirePermission('mail.write'), async (req, res) => {
   const mail = require('../mail');
   let result;
   try {
@@ -1045,7 +1083,7 @@ router.post('/email/kontrollo', async (req, res) => {
 });
 
 /* Send one message, to the shop's own inbox only. */
-router.post('/email/testo', async (req, res) => {
+router.post('/email/testo', rbac.requirePermission('mail.write'), async (req, res) => {
   const mail = require('../mail');
   let result;
   try {
@@ -1057,7 +1095,7 @@ router.post('/email/testo', async (req, res) => {
   res.redirect(303, '/admin/email');
 });
 
-router.get('/mesazhet', (req, res) => {
+router.get('/mesazhet', rbac.requirePermission('messages.read'), (req, res) => {
   const localeFilter = ['sq', 'en', 'de'].includes(String(req.query.gjuha || ''))
     ? String(req.query.gjuha)
     : '';
@@ -1067,12 +1105,12 @@ router.get('/mesazhet', (req, res) => {
   });
 });
 
-router.post('/mesazhet/:id/lexuar', async (req, res) => {
+router.post('/mesazhet/:id/lexuar', rbac.requirePermission('messages.write'), async (req, res) => {
   await store.markMessageRead(req.params.id, req.body.read === '1', req.user.username);
   res.redirect(303, '/admin/mesazhet');
 });
 
-router.post('/mesazhet/:id/fshi', async (req, res) => {
+router.post('/mesazhet/:id/fshi', rbac.requirePermission('messages.write'), async (req, res) => {
   await store.deleteMessage(req.params.id, req.user.username);
   setFlash(res, 'ok', 'Mesazhi u fshi.');
   res.redirect(303, '/admin/mesazhet');
@@ -1080,12 +1118,12 @@ router.post('/mesazhet/:id/fshi', async (req, res) => {
 
 /* -------------------------------------------------------------- settings */
 
-router.get('/cilesimet', (req, res) => {
+router.get('/cilesimet', rbac.requirePermission('settings.read'), (req, res) => {
   renderAdmin(req, res, views.settingsPage, {
     missing: store.missingSetup(), settings: db.read().settings });
 });
 
-router.post('/cilesimet', async (req, res) => {
+router.post('/cilesimet', rbac.requirePermission('settings.write'), async (req, res) => {
   const parsed = validate(schemas.settings, req.body);
   if (!parsed.ok) {
     setFlash(res, 'error', parsed.message);
@@ -1100,7 +1138,7 @@ router.post('/cilesimet', async (req, res) => {
 
 /* ---------------------------------------------------- two-factor enrolment */
 
-router.get('/siguria', async (req, res) => {
+router.get('/siguria', rbac.requirePermission('users.read'), async (req, res) => {
   const user = db.read().users.find((u) => u.id === req.user.id);
   if (!user) return res.redirect(303, '/admin');
 
@@ -1133,7 +1171,7 @@ router.get('/siguria', async (req, res) => {
   });
 });
 
-router.post('/siguria/aktivizo', async (req, res) => {
+router.post('/siguria/aktivizo', rbac.requirePermission('users.write'), async (req, res) => {
   const user = db.read().users.find((u) => u.id === req.user.id);
   if (!user || !user.totpSecretPending) return res.redirect(303, '/admin/siguria');
 
@@ -1175,7 +1213,7 @@ router.post('/siguria/aktivizo', async (req, res) => {
  * already holds a trusted device. The waiting browser then collects its cookie
  * on its next attempt at the verification page.
  */
-router.post('/siguria/pritje/:id', ratelimit.loginLimiter(), async (req, res) => {
+router.post('/siguria/pritje/:id', rbac.requirePermission('users.write'), ratelimit.loginLimiter(), async (req, res) => {
   const challenge = store.getChallenge(req.params.id);
   if (!challenge || !challenge.needsApproval || challenge.userId !== req.user.id) {
     setFlash(res, 'error', 'Kërkesa ka skaduar. Ajo pajisje duhet të hyjë përsëri.');
@@ -1193,7 +1231,7 @@ router.post('/siguria/pritje/:id', ratelimit.loginLimiter(), async (req, res) =>
   res.redirect(303, '/admin/siguria');
 });
 
-router.post('/siguria/caktivizo', async (req, res) => {
+router.post('/siguria/caktivizo', rbac.requirePermission('users.write'), async (req, res) => {
   const user = db.read().users.find((u) => u.id === req.user.id);
   if (!user) return res.redirect(303, '/admin');
   /* Turning it off needs the current password: an attacker at an open session
@@ -1217,7 +1255,7 @@ router.post('/siguria/caktivizo', async (req, res) => {
 
 /* ------------------------------------------------------- device management */
 
-router.post('/siguria/pajisjet/:id', async (req, res) => {
+router.post('/siguria/pajisjet/:id', rbac.requirePermission('users.write'), async (req, res) => {
   const { password = '' } = req.body;
   const user = db.read().users.find((u) => u.id === req.user.id);
   /* Removing a device lowers the bar for getting in, so it costs a password. */
@@ -1225,7 +1263,7 @@ router.post('/siguria/pajisjet/:id', async (req, res) => {
     setFlash(res, 'error', 'Fjalëkalimi nuk është i saktë.');
     return res.redirect(303, '/admin/siguria');
   }
-  const result = await store.revokeDevice(req.params.id);
+  const result = await store.revokeDevice(req.params.id, req.user.id);
   setFlash(res, result.ok ? 'ok' : 'error', result.ok ? 'Pajisja u hoq.' : result.error);
   res.redirect(303, '/admin/siguria');
 });
