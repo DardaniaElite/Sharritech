@@ -749,6 +749,38 @@ p { text-wrap: pretty; }
 .toast.removing { animation: toastOut 250ms var(--ease) forwards; }
 @keyframes toastOut { to { opacity: 0; transform: translateX(40px); } }
 
+/* ---- Diagnostic / self-repair toasts ---- */
+.diagnostic-toast {
+  position: fixed; top: 80px; right: 20px; z-index: 700;
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 18px; border-radius: var(--r-md);
+  background: var(--surface); color: var(--ink-900);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg); font-size: 0.86rem; font-weight: 550;
+  max-width: 380px;
+  animation: toastIn 250ms var(--ease);
+}
+.diagnostic-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: 50%;
+  flex-shrink: 0; font-weight: 700;
+}
+.diagnostic-text { line-height: 1.4; }
+.diagnostic-detecting,
+.diagnostic-diagnosing,
+.diagnostic-repairing,
+.diagnostic-verifying {
+  border-left: 4px solid var(--brand-500);
+}
+.diagnostic-success {
+  border-left: 4px solid var(--brand-500);
+  background: var(--brand-50);
+}
+.diagnostic-failed {
+  border-left: 4px solid #a71717;
+  background: #fef2f2;
+}
+
 /* ----------------------------------------------------- search autocomplete on dark header */
 .site-header .search-suggest { background: #fff; }
 

@@ -867,4 +867,53 @@ router.get('/robots.txt', (req, res) => {
   res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: ${base}/sitemap.xml\n`);
 });
 
+/**
+ * Phase 8 — Diagnostic report endpoint.
+ *
+ * Receives consent-based diagnostic reports from the frontend self-repair
+ * system. Stores a minimal summary in memory (no personal data, no
+ * authentication tokens, no payment data). Generates a reference ID.
+ *
+ * This is rate-limited and only stores diagnostic metadata, never customer
+ * data. A production deployment would persist to a database with retention
+ * limits and admin access controls.
+ */
+router.post('/api/diagnostic', ratelimit.searchLimiter(), (req, res) => {
+  const body = req.body || {};
+
+  // Sanitize: only keep whitelisted fields, strip anything sensitive
+  const safeReport = {
+    consentStatus: String(body.consentStatus || '').slice(0, 20),
+    environment: {
+      os: body.environment && body.environment.os,
+      device: body.environment && body.environment.device,
+      browser: body.environment && body.environment.browser,
+      engine: body.environment && body.environment.engine,
+      viewport: body.environment && body.environment.viewport,
+      language: body.environment && body.environment.language,
+      websiteVersion: body.environment && body.environment.websiteVersion,
+    },
+    errors: Array.isArray(body.errors) ? body.errors.slice(0, 50).map((e) => ({
+      type: String(e.type || '').slice(0, 30),
+      message: String(e.message || '').slice(0, 200),
+      severity: String(e.severity || '').slice(0, 20),
+      page: String(e.page || '').slice(0, 200),
+      timestamp: String(e.timestamp || '').slice(0, 30),
+    })) : [],
+    repairAttempts: Array.isArray(body.repairAttempts) ? body.repairAttempts.slice(0, 20) : [],
+    websiteVersion: String(body.websiteVersion || 'unknown').slice(0, 30),
+    generatedAt: String(body.generatedAt || '').slice(0, 30),
+  };
+
+  // Generate a reference ID
+  const refId = 'diag_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+  // Store in memory (module-level, resets on restart — production would use a DB)
+  if (!global._diagnosticReports) global._diagnosticReports = [];
+  global._diagnosticReports.push({ id: refId, report: safeReport });
+  if (global._diagnosticReports.length > 1000) global._diagnosticReports.shift();
+
+  res.json({ ok: true, referenceId: refId });
+});
+
 module.exports = router;

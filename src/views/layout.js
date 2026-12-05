@@ -467,6 +467,9 @@ function layout(ctx) {
             aria-label="${t(locale, 'gallery.next')}">${raw(icon('arrowRight', { size: 24 }))}</button>
   </div>
   <script src="/js/site.js" defer></script>
+  ${/* Diagnostics and self-repair system. Loads after the main script so
+       site.js handlers are available. Only activates with cookie consent. */ ''}
+  <script src="/js/diagnostics.js" defer></script>
 </body>
 </html>`;
 }
