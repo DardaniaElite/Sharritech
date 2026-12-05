@@ -16,6 +16,7 @@ const { validate, schemas } = require('../validation');
 const pages = require('../views/pages');
 const cartViews = require('../views/cart');
 const { layout } = require('../views/layout');
+const { formatPrice } = require('../views/helpers');
 const { normalizeLocale, DEFAULT_LOCALE } = require('../i18n');
 const logger = require('../logger');
 
@@ -273,6 +274,7 @@ function catalogHandler(req, res) {
     category: category ? category.slug : undefined,
     sort,
     stock: inStock ? 'in' : undefined,
+    lang: ctx.locale !== 'sq' ? ctx.locale : undefined,
   };
   return sendPage(req, res, {
     title: category ? category.name : null,
@@ -295,6 +297,53 @@ function catalogHandler(req, res) {
 
 router.get('/produkte', catalogHandler);
 router.get('/produkt', catalogHandler);
+
+/**
+ * Search suggestions API.
+ * Returns matching product names and categories for the header search
+ * autocomplete. Rate-limited and returns a small JSON payload so it is cheap
+ * to call on every keystroke (debounced client-side).
+ */
+router.get('/api/search', ratelimit.searchLimiter(), (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 80);
+  const locale = resolveLocale(req, res);
+  if (!q) return res.json([]);
+
+  const needle = q.toLowerCase();
+  const results = [];
+  const seen = new Set();
+
+  const products = db.read().products.filter((p) => !p.hidden);
+  for (const p of products) {
+    if (results.length >= 8) break;
+    const name = locale === 'en' && p.nameEn ? p.nameEn : locale === 'de' && p.nameDe ? p.nameDe : p.name;
+    if (!name || seen.has(name)) continue;
+    if (String(name).toLowerCase().includes(needle)) {
+      const price = p.price ? formatPrice(p.price, p.currency) : '';
+      seen.add(name);
+      results.push({
+        name,
+        price,
+        image: p.image ? `/uploads/${p.image}` : '',
+        url: `/produkt/${p.slug}`,
+      });
+    }
+  }
+
+  // Add matching categories if we still have room.
+  if (results.length < 8) {
+    for (const cat of db.read().categories) {
+      if (results.length >= 8) break;
+      const name = locale === 'en' && cat.nameEn ? cat.nameEn : locale === 'de' && cat.nameDe ? cat.nameDe : cat.name;
+      if (name && !seen.has(name) && String(name).toLowerCase().includes(needle)) {
+        seen.add(name);
+        results.push({ name, price: '', image: '', url: `/kategoria/${cat.slug}` });
+      }
+    }
+  }
+
+  res.json(results);
+});
 
 /** Pretty category URLs. */
 router.get('/kategoria/:slug', (req, res, next) => {

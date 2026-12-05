@@ -49,71 +49,136 @@ const STORED_ITEMS = {
 
 const COPY = {
   sq: {
-    title: 'Cookies në këtë faqe',
+    title: 'Ne përdorim cookie-t',
     intro:
-      'Përdorim vetëm atë që është e nevojshme që faqja të punojë. Pa reklama, pa gjurmim, pa shitje të dhënash.',
-    accept: 'Në rregull',
-    essential: 'Vetëm të nevojshmet',
+      'Përdorim cookie-t për të përmirësuar shërbimin, analizat dhe funksionet. Ju mund t\'i menaxhoni preferencat tuaja.',
+    accept: 'Prano të gjitha',
+    preferences: 'Preferenca',
+    reject: 'Refuzo',
+    saved: 'Zgjedhja u ruajt.',
+    prefsTitle: 'Preferencat e cookie-ve',
+    necessary: 'Cookie-t e nevojshme',
+    necessaryText: 'Këto cookie-t janë të domosdoshme për funksionimin e faqes.',
+    analytics: 'Cookie-t e analizave',
+    analyticsText: 'Përdorim këto cookie-t për të përmirësuar shërbimin.',
+    marketing: 'Cookie-t e marketingut',
+    marketingText: 'Përdorim këto cookie-t për reklama të përshtatura.',
+    functional: 'Cookie-t funksionale',
+    functionalText: 'Përdorim këto cookie-t për funksione shtesë.',
     details: 'Çfarë ruajmë saktësisht',
     scope: 'Këto qëndrojnë në pajisjen tuaj. Nuk dërgohen askund tjetër.',
-    saved: 'Zgjedhja u ruajt.',
     later: 'Më vonë',
     laterNote: 'Pyetemi përsëri herën tjetër. Asgjë nuk ndryshon deri atëherë.',
   },
   en: {
-    title: 'Cookies on this site',
+    title: 'We use cookies',
     intro:
-      'We use only what the site needs to work. No advertising, no tracking, no selling data.',
-    accept: 'That is fine',
-    essential: 'Only what is needed',
+      'We use cookies to improve our service, analytics and functionality. You can manage your preferences.',
+    accept: 'Accept all',
+    preferences: 'Preferences',
+    reject: 'Reject',
+    saved: 'Your choice was saved.',
+    prefsTitle: 'Cookie preferences',
+    necessary: 'Necessary cookies',
+    necessaryText: 'These cookies are required for the site to function.',
+    analytics: 'Analytics cookies',
+    analyticsText: 'We use these cookies to improve our service.',
+    marketing: 'Marketing cookies',
+    marketingText: 'We use these cookies for tailored advertising.',
+    functional: 'Functional cookies',
+    functionalText: 'We use these cookies for additional functionality.',
     details: 'What we store, exactly',
     scope: 'These stay on your device. They are not sent anywhere else.',
-    saved: 'Your choice was saved.',
     later: 'Later',
     laterNote: 'We will ask again next time. Nothing changes until then.',
   },
   de: {
-    title: 'Cookies auf dieser Seite',
+    title: 'Wir verwenden Cookies',
     intro:
-      'Wir nutzen nur, was die Seite zum Funktionieren braucht. Keine Werbung, kein Tracking, kein Datenverkauf.',
-    accept: 'In Ordnung',
-    essential: 'Nur das Nötigste',
+      'Wir verwenden Cookies, um unseren Service, Analysen und Funktionen zu verbessern. Sie können Ihre Präferenzen verwalten.',
+    accept: 'Alle akzeptieren',
+    preferences: 'Präferenzen',
+    reject: 'Ablehnen',
+    saved: 'Ihre Wahl wurde gespeichert.',
+    prefsTitle: 'Cookie-Präferenzen',
+    necessary: 'Notwendige Cookies',
+    necessaryText: 'Diese Cookies sind für die Funktion der Seite erforderlich.',
+    analytics: 'Analyse-Cookies',
+    analyticsText: 'Wir verwenden diese Cookies, um unseren Service zu verbessern.',
+    marketing: 'Marketing-Cookies',
+    marketingText: 'Wir verwenden diese Cookies für maßgeschneiderte Werbung.',
+    functional: 'Funktionale Cookies',
+    functionalText: 'Wir verwenden diese Cookies für zusätzliche Funktionen.',
     details: 'Was wir genau speichern',
     scope: 'Diese bleiben auf Ihrem Gerät. Sie werden nirgendwohin gesendet.',
-    saved: 'Ihre Wahl wurde gespeichert.',
     later: 'Später',
     laterNote: 'Wir fragen beim nächsten Besuch erneut. Bis dahin ändert sich nichts.',
   },
 };
 
-/** The consent banner. Rendered only when the admin has it switched on. */
+/** The consent popup. Rendered only when the admin has it switched on. */
 function cookieNotice({ locale = 'sq' } = {}) {
   const copy = COPY[locale] || COPY.sq;
   const items = STORED_ITEMS[locale] || STORED_ITEMS.sq;
   return html`
-    <div class="cookie-notice" data-cookie-notice hidden role="region"
+    <div class="cookie-popup" data-cookie-notice hidden role="region"
          aria-label="${copy.title}">
-      <div class="cookie-inner">
-        <div class="cookie-text">
-          <b>${copy.title}</b>
-          <p class="small">${copy.intro}</p>
-          <details class="cookie-details">
-            <summary>${copy.details}</summary>
-            <ul class="cookie-list">
-              ${items.map(
-                ([name, what]) => html`<li><code>${name}</code> — ${what}</li>`
-              )}
-            </ul>
-            <p class="tiny muted">${copy.scope}</p>
-          </details>
+      <div class="cookie-icon">
+        ${raw('<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg>')}
+      </div>
+      <h3>${copy.title}</h3>
+      <p>${copy.intro}</p>
+      <div class="cookie-actions-popup">
+        <button class="btn btn-sm" type="button" data-cookie-accept>${copy.accept}</button>
+        <button class="btn btn-sm btn-ghost" type="button" data-cookie-prefs>${copy.preferences}</button>
+        <button class="btn btn-sm btn-quiet" type="button" data-cookie-reject>${copy.reject}</button>
+      </div>
+    </div>
+
+    <div class="cookie-prefs" data-cookie-prefs hidden role="dialog"
+         aria-modal="true" aria-label="${copy.prefsTitle}">
+      <div class="cookie-prefs-card">
+        <h3>${copy.prefsTitle}</h3>
+        <div class="cookie-pref-item">
+          <div class="pref-info">
+            <b>${copy.necessary}</b>
+            <span>${copy.necessaryText}</span>
+          </div>
+          <input type="checkbox" data-cookie-pref="necessary" checked disabled>
         </div>
-        <div class="cookie-actions">
-          <button class="btn btn-sm" type="button" data-cookie-accept>${copy.accept}</button>
-          <button class="btn btn-sm btn-ghost" type="button" data-cookie-essential>
-            ${copy.essential}
-          </button>
-          <button class="btn btn-sm btn-quiet" type="button" data-cookie-later
-                  title="${copy.laterNote}">${copy.later}</button>
+        <div class="cookie-pref-item">
+          <div class="pref-info">
+            <b>${copy.analytics}</b>
+            <span>${copy.analyticsText}</span>
+          </div>
+          <input type="checkbox" data-cookie-pref="analytics">
+        </div>
+        <div class="cookie-pref-item">
+          <div class="pref-info">
+            <b>${copy.marketing}</b>
+            <span>${copy.marketingText}</span>
+          </div>
+          <input type="checkbox" data-cookie-pref="marketing">
+        </div>
+        <div class="cookie-pref-item">
+          <div class="pref-info">
+            <b>${copy.functional}</b>
+            <span>${copy.functionalText}</span>
+          </div>
+          <input type="checkbox" data-cookie-pref="functional">
+        </div>
+        <details class="cookie-details" style="margin-top: 16px;">
+          <summary>${copy.details}</summary>
+          <ul class="cookie-list">
+            ${items.map(
+              ([name, what]) => html`<li><code>${name}</code> — ${what}</li>`
+            )}
+          </ul>
+          <p class="tiny muted">${copy.scope}</p>
+        </details>
+        <div class="cookie-actions" style="margin-top: 16px;">
+          <button class="btn btn-sm" type="button" data-cookie-save-prefs>${copy.accept}</button>
+          <button class="btn btn-sm btn-ghost" type="button" data-cookie-close-prefs>${copy.reject}</button>
         </div>
       </div>
     </div>`;

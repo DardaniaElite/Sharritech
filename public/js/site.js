@@ -82,6 +82,54 @@
     });
   }
 
+  /* ------------------------------------------------------ mega menu
+     Desktop: hover/focus opens via CSS. Touch devices have no hover, so a
+     click on the trigger toggles the dropdown and closes it on outside
+     click or Escape. */
+  var megaMenus = document.querySelectorAll('[data-mega-menu]');
+  megaMenus.forEach(function (container) {
+    var content = container.querySelector('[data-mega-content]');
+    if (!content) return;
+    var trigger = container.querySelector('a');
+
+    // On touch devices, start with the dropdown closed (CSS hover handles
+    // desktop). The content is already hidden via the hidden attribute.
+    var isTouch = window.matchMedia('(hover: none)').matches;
+
+    if (isTouch && trigger) {
+      trigger.addEventListener('click', function (event) {
+        if (!content.hasAttribute('hidden') && !event.defaultPrevented) {
+          // If already open, let the link navigate.
+          return;
+        }
+        event.preventDefault();
+        // Close any other open mega-menus.
+        megaMenus.forEach(function (other) {
+          if (other !== container) {
+            var otherContent = other.querySelector('[data-mega-content]');
+            if (otherContent) otherContent.setAttribute('hidden', '');
+          }
+        });
+        content.removeAttribute('hidden');
+      });
+
+      // Close on outside click.
+      document.addEventListener('click', function (event) {
+        if (!container.contains(event.target)) {
+          content.setAttribute('hidden', '');
+        }
+      });
+
+      // Close on Escape.
+      document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && !content.hasAttribute('hidden')) {
+          content.setAttribute('hidden', '');
+          trigger.focus();
+        }
+      });
+    }
+  });
+
   /* ------------------------------------------------------ product gallery
      One photo per product today, but the shop will add more, so the controls
      are real navigation: left/right arrows, swiping on touch, and the arrow
@@ -1134,20 +1182,19 @@
 
   /* -------------------------------------------------- cookie notice */
   /*
-   * The notice only ever records a choice. Nothing is hidden behind it, and a
-   * visitor who never answers is not treated differently from one who says no —
-   * the banner is shown once, then left alone.
+   * The popup records a choice. Accept all, reject optional, or open the
+   * preferences modal. Nothing is hidden behind it, and a visitor who never
+   * answers is not treated differently from one who says no.
    */
   (function cookieNotice() {
     var notice = document.querySelector('[data-cookie-notice]');
     if (!notice) return;
+    var prefsModal = document.querySelector('[data-cookie-prefs]');
     var KEY = 'sharritech.consent.v1';
     var stored = null;
     try {
       stored = window.localStorage.getItem(KEY);
     } catch (error) {
-      /* Private mode with storage disabled: still show the notice, just do not
-         remember. Blocking on a failed write would be worse than forgetting. */
       stored = null;
     }
     if (stored) return;
@@ -1161,17 +1208,35 @@
         /* Nothing to do: the choice applies to this page view only. */
       }
       notice.hidden = true;
+      if (prefsModal) prefsModal.hidden = true;
     }
 
     var accept = notice.querySelector('[data-cookie-accept]');
-    var essential = notice.querySelector('[data-cookie-essential]');
-    var later = notice.querySelector('[data-cookie-later]');
+    var reject = notice.querySelector('[data-cookie-reject]');
+    var prefsBtn = notice.querySelector('[data-cookie-prefs]');
+
     if (accept) accept.addEventListener('click', function () { choose('all'); });
-    if (essential) essential.addEventListener('click', function () { choose('essential'); });
-    /* "Later" closes the notice without storing anything, so it comes back on
-       the next visit. It is a real third choice, not a hidden reject: nothing
-       on the site is gated on the answer either way. */
-    if (later) later.addEventListener('click', function () { notice.hidden = true; });
+    if (reject) reject.addEventListener('click', function () { choose('essential'); });
+
+    if (prefsBtn && prefsModal) {
+      prefsBtn.addEventListener('click', function () {
+        prefsModal.hidden = false;
+      });
+
+      var closePrefs = prefsModal.querySelector('[data-cookie-close-prefs]');
+      if (closePrefs) closePrefs.addEventListener('click', function () {
+        prefsModal.hidden = true;
+      });
+
+      var savePrefs = prefsModal.querySelector('[data-cookie-save-prefs]');
+      if (savePrefs) savePrefs.addEventListener('click', function () {
+        var analytics = prefsModal.querySelector('[data-cookie-pref="analytics"]').checked;
+        var marketing = prefsModal.querySelector('[data-cookie-pref="marketing"]').checked;
+        var functional = prefsModal.querySelector('[data-cookie-pref="functional"]').checked;
+        var value = JSON.stringify({ analytics: analytics, marketing: marketing, functional: functional });
+        choose(value);
+      });
+    }
   })();
 
   /* ------------------------------------------------ nearest branch */
@@ -1928,5 +1993,398 @@
       event.preventDefault();
       event.stopPropagation();
     }
+  });
+
+  /* ----------------------------------- recommendation tabs
+     The homepage "Recommended for you" section has category tabs. Clicking a
+     tab filters the product grid client-side without a page reload. The full
+     product list is embedded in a data attribute so the filter can match by
+     category. */
+  var recTabs = document.querySelector('[data-rec-grid]');
+  if (recTabs) {
+    var recProducts;
+    try { recProducts = JSON.parse(recTabs.getAttribute('data-products') || '[]'); }
+    catch (e) { recProducts = []; }
+    var recTabButtons = recTabs.parentNode
+      ? recTabs.parentNode.querySelectorAll('[data-rec-tab]')
+      : [];
+    var recGrid = recTabs.querySelector('.product-grid');
+
+    function renderRec(filter) {
+      if (!recGrid) return;
+      var filtered = !filter || filter === 'all'
+        ? recProducts
+        : recProducts.filter(function (p) {
+            return p.categoryId !== undefined && String(p.categoryId) === String(filter);
+          });
+      if (!filtered.length) {
+        recGrid.innerHTML = '';
+        return;
+      }
+      recGrid.innerHTML = filtered.map(function (p) {
+        var href = '/produkt/' + p.slug;
+        var img = p.image
+          ? '<img src="' + p.image + '" alt="' + p.name + '" loading="lazy" decoding="async" width="400" height="400">'
+          : '';
+        return '' +
+          '<article class="product-card">' +
+            '<a href="' + href + '" class="media" aria-label="' + p.name + '">' +
+              img +
+            '</a>' +
+            '<div class="body">' +
+              '<div class="brand-line"><span>' + (p.brand || 'SharriTech') + '</span></div>' +
+              '<h3><a href="' + href + '">' + p.name + '</a></h3>' +
+              '<div class="price-row">' +
+                (p.price ? '<span class="price">' + p.price + '</span>' : '') +
+                (p.oldPrice ? '<span class="price-old">' + p.oldPrice + '</span>' : '') +
+              '</div>' +
+              '<a class="card-cta" href="' + href + '">' +
+                '<span>' + (document.documentElement.lang === 'en' ? 'View' : document.documentElement.lang === 'de' ? 'Ansehen' : 'Shiko') + '</span>' +
+              '</a>' +
+            '</div>' +
+          '</article>';
+      }).join('');
+    }
+
+    recTabButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        recTabButtons.forEach(function (b) {
+          b.classList.remove('active');
+          b.setAttribute('aria-selected', 'false');
+        });
+        btn.classList.add('active');
+        btn.setAttribute('aria-selected', 'true');
+        renderRec(btn.getAttribute('data-rec-tab'));
+      });
+    });
+  }
+
+  /* ------------------------------------------------- toast notifications
+     Small transient messages for add-to-cart, wishlist toggles, etc. */
+  var toastContainer = document.querySelector('.toast-container');
+  function ensureToastContainer() {
+    if (!toastContainer) {
+      toastContainer = document.createElement('div');
+      toastContainer.className = 'toast-container';
+      document.body.appendChild(toastContainer);
+    }
+    return toastContainer;
+  }
+  function showToast(message, type) {
+    var container = ensureToastContainer();
+    var toast = document.createElement('div');
+    toast.className = 'toast' + (type ? ' toast-' + type : '');
+    toast.innerHTML = message;
+    container.appendChild(toast);
+    setTimeout(function () {
+      toast.classList.add('removing');
+      setTimeout(function () { toast.remove(); }, 250);
+    }, 3000);
+  }
+  window.showToast = showToast;
+
+  /* ------------------------------------- product card wishlist toggle
+     Heart buttons on product cards. Toggles between outlined and filled,
+     persists to localStorage, updates the header count. */
+  function getWishlist() {
+    try { return JSON.parse(localStorage.getItem('st_wishlist') || '[]'); }
+    catch (e) { return []; }
+  }
+  function setWishlist(list) {
+    try { localStorage.setItem('st_wishlist', JSON.stringify(list)); }
+    catch (e) {}
+  }
+  function updateWishCount() {
+    var count = getWishlist().length;
+    document.querySelectorAll('[data-wish-count]').forEach(function (el) {
+      if (count > 0) {
+        el.textContent = count;
+        el.hidden = false;
+      } else {
+        el.hidden = true;
+      }
+    });
+  }
+  document.querySelectorAll('[data-wish-toggle]').forEach(function (btn) {
+    if (btn.dataset.wishBound) return;
+    btn.dataset.wishBound = '1';
+    var id = btn.getAttribute('data-id');
+    var name = btn.getAttribute('data-name');
+    var addLabel = btn.getAttribute('data-add-label');
+    var removeLabel = btn.getAttribute('data-remove-label');
+
+    function syncState() {
+      var list = getWishlist();
+      var saved = list.some(function (w) { return w.id === id; });
+      btn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+      btn.setAttribute('aria-label', saved ? removeLabel : addLabel);
+      btn.title = saved ? removeLabel : addLabel;
+      var svg = btn.querySelector('svg');
+      if (svg) {
+        if (saved) svg.setAttribute('fill', 'currentColor');
+        else svg.setAttribute('fill', 'none');
+      }
+    }
+
+    syncState();
+    btn.addEventListener('click', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      var list = getWishlist();
+      var idx = list.findIndex(function (w) { return w.id === id; });
+      if (idx === -1) {
+        list.push({ id: id, name: name, image: btn.getAttribute('data-image'), url: btn.getAttribute('data-url'), cutout: btn.getAttribute('data-cutout') });
+        showToast(addLabel, 'success');
+      } else {
+        list.splice(idx, 1);
+        showToast(removeLabel);
+      }
+      setWishlist(list);
+      syncState();
+      updateWishCount();
+    });
+  });
+  updateWishCount();
+
+  /* ----------------------------------------------- search autocomplete
+     The header search field shows product suggestions as the visitor types.
+     Uses the catalogue page as the data source (fetched on demand) and
+     displays matching product names and categories. */
+  var searchInputs = document.querySelectorAll('.search-box input[type="search"]');
+  searchInputs.forEach(function (input) {
+    if (input.dataset.acBound) return;
+    input.dataset.acBound = '1';
+    var form = input.closest('form');
+    var suggest = document.createElement('div');
+    suggest.className = 'search-suggest';
+    suggest.setAttribute('data-open', 'false');
+    form.style.position = 'relative';
+    form.appendChild(suggest);
+
+    var timer;
+    var activeIndex = -1;
+    var items = [];
+
+    function close() {
+      suggest.setAttribute('data-open', 'false');
+      activeIndex = -1;
+      items = [];
+    }
+
+    function render(suggestions) {
+      if (!suggestions.length) {
+        suggest.innerHTML = '<div class="search-suggest-empty">' +
+          (document.documentElement.lang === 'en' ? 'No products found.' :
+           document.documentElement.lang === 'de' ? 'Keine Produkte gefunden.' :
+           'Nuk u gjet asnjë produkt.') + '</div>';
+        items = [];
+      } else {
+        suggest.innerHTML = '<div class="search-suggest-section">' +
+          '<div class="search-suggest-label">' +
+            (document.documentElement.lang === 'en' ? 'Suggestions' :
+             document.documentElement.lang === 'de' ? 'Vorschläge' : 'Sugjerime') +
+          '</div>' +
+          suggestions.map(function (s, i) {
+            return '<a class="search-suggest-item' + (i === 0 ? ' active' : '') +
+              '" href="/produkte?q=' + encodeURIComponent(s.name) + '" data-idx="' + i + '">' +
+              (s.image ? '<img src="' + s.image + '" alt="">' : '') +
+              '<span class="ss-name">' + s.name + '</span>' +
+              (s.price ? '<span class="ss-price">' + s.price + '</span>' : '') +
+            '</a>';
+          }).join('') +
+          '</div>';
+        items = Array.prototype.slice.call(suggest.querySelectorAll('.search-suggest-item'));
+      }
+      suggest.setAttribute('data-open', 'true');
+    }
+
+    function fetchSuggestions(term) {
+      suggest.innerHTML = '<div class="search-suggest-loading">' +
+        (document.documentElement.lang === 'en' ? 'Loading…' :
+         document.documentElement.lang === 'de' ? 'Wird geladen…' : 'Duke u ngarkuar…') +
+        '</div>';
+      suggest.setAttribute('data-open', 'true');
+      var lang = form.querySelector('input[name="lang"]');
+      var url = '/api/search?q=' + encodeURIComponent(term);
+      if (lang) url += '&lang=' + encodeURIComponent(lang.value);
+      fetch(url)
+        .then(function (r) { return r.ok ? r.json() : []; })
+        .then(function (data) {
+          render(Array.isArray(data) ? data : []);
+        })
+        .catch(function () { close(); });
+    }
+
+    input.addEventListener('input', function () {
+      clearTimeout(timer);
+      var term = input.value.trim();
+      if (term.length < 2) { close(); return; }
+      timer = setTimeout(function () { fetchSuggestions(term); }, 200);
+    });
+
+    input.addEventListener('focus', function () {
+      if (input.value.trim().length >= 2) fetchSuggestions(input.value.trim());
+    });
+
+    input.addEventListener('blur', function () {
+      setTimeout(close, 150);
+    });
+
+    input.addEventListener('keydown', function (event) {
+      if (suggest.getAttribute('data-open') !== 'true' || !items.length) return;
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        activeIndex = Math.min(activeIndex + 1, items.length - 1);
+        items.forEach(function (it, i) { it.classList.toggle('active', i === activeIndex); });
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        activeIndex = Math.max(activeIndex - 1, 0);
+        items.forEach(function (it, i) { it.classList.toggle('active', i === activeIndex); });
+      } else if (event.key === 'Escape') {
+        close();
+      }
+    });
+  });
+
+  /* ------------------------------------------------------ lightbox
+     Full-screen image viewer for the product gallery. */
+  var lightbox = document.querySelector('.lightbox');
+  var lightboxImages = [];
+  var lightboxCurrent = 0;
+
+  function collectGalleryImages() {
+    var gallery = document.querySelector('[data-gallery]');
+    if (!gallery) return [];
+    return Array.prototype.slice.call(gallery.querySelectorAll('[data-thumb]')).map(function (thumb) {
+      return thumb.getAttribute('data-thumb');
+    });
+  }
+
+  function openLightbox(src, index, total) {
+    if (!lightbox) return;
+    lightboxImages = collectGalleryImages();
+    if (!lightboxImages.length) lightboxImages = [src];
+    lightboxCurrent = index || 0;
+    var img = lightbox.querySelector('.lightbox-img');
+    var counter = lightbox.querySelector('.lightbox-counter');
+    if (img) img.src = src;
+    if (counter) counter.textContent = (lightboxCurrent + 1) + ' / ' + lightboxImages.length;
+    lightbox.setAttribute('data-open', 'true');
+    document.body.style.overflow = 'hidden';
+  }
+  function closeLightbox() {
+    if (!lightbox) return;
+    lightbox.setAttribute('data-open', 'false');
+    document.body.style.overflow = '';
+  }
+  function lightboxNav(dir) {
+    if (!lightbox || lightbox.getAttribute('data-open') !== 'true') return;
+    lightboxCurrent = (lightboxCurrent + dir + lightboxImages.length) % lightboxImages.length;
+    var img = lightbox.querySelector('.lightbox-img');
+    var counter = lightbox.querySelector('.lightbox-counter');
+    if (img) img.src = lightboxImages[lightboxCurrent];
+    if (counter) counter.textContent = (lightboxCurrent + 1) + ' / ' + lightboxImages.length;
+  }
+  window.openLightbox = openLightbox;
+  window.closeLightbox = closeLightbox;
+  if (lightbox) {
+    lightbox.addEventListener('click', function (event) {
+      if (event.target === lightbox) closeLightbox();
+    });
+    var closeBtn = lightbox.querySelector('[data-lightbox-close]');
+    if (closeBtn) closeBtn.addEventListener('click', closeLightbox);
+    var prevBtn = lightbox.querySelector('[data-lightbox-prev]');
+    if (prevBtn) prevBtn.addEventListener('click', function () { lightboxNav(-1); });
+    var nextBtn = lightbox.querySelector('[data-lightbox-next]');
+    if (nextBtn) nextBtn.addEventListener('click', function () { lightboxNav(1); });
+    document.addEventListener('keydown', function (event) {
+      if (lightbox && lightbox.getAttribute('data-open') === 'true') {
+        if (event.key === 'Escape') closeLightbox();
+        else if (event.key === 'ArrowLeft') lightboxNav(-1);
+        else if (event.key === 'ArrowRight') lightboxNav(1);
+      }
+    });
+  }
+
+  /* --------------------------------------------- gallery thumbnail clicks
+     Clicking a thumbnail updates the main image and opens the lightbox. */
+  document.querySelectorAll('[data-thumb]').forEach(function (thumb) {
+    thumb.addEventListener('click', function () {
+      var src = thumb.getAttribute('data-thumb');
+      var main = document.querySelector('[data-gallery-main] img');
+      if (main) main.src = src;
+      var gallery = document.querySelector('[data-gallery]');
+      var count = gallery ? gallery.getAttribute('data-count') : 1;
+      var index = Array.prototype.indexOf.call(
+        document.querySelectorAll('[data-thumb]'), thumb
+      );
+      openLightbox(src, index, parseInt(count, 10) || 1);
+    });
+  });
+
+  /* ------------------------------------------------- quantity selector
+     Minus/plus buttons and the number input on product detail pages. */
+  document.querySelectorAll('[data-qty-input]').forEach(function (input) {
+    var field = input.closest('.qty-selector');
+    if (!field || field.dataset.qtyBound) return;
+    field.dataset.qtyBound = '1';
+
+    var minus = field.querySelector('[data-qty-minus]');
+    var plus = field.querySelector('[data-qty-plus]');
+
+    function clamp(v) {
+      v = parseInt(v, 10);
+      if (!isFinite(v) || v < 1) v = 1;
+      if (v > 99) v = 99;
+      return v;
+    }
+
+    function updateBuyNow() {
+      var qty = clamp(input.value);
+      document.querySelectorAll('[data-buy-now]').forEach(function (btn) {
+        if (btn.getAttribute('data-qty') !== null || btn.getAttribute('data-id')) {
+          // Only update buttons for the same product
+        }
+      });
+    }
+
+    if (minus) minus.addEventListener('click', function () {
+      input.value = clamp(parseInt(input.value, 10) - 1);
+    });
+    if (plus) plus.addEventListener('click', function () {
+      input.value = clamp(parseInt(input.value, 10) + 1);
+    });
+    input.addEventListener('change', function () {
+      input.value = clamp(input.value);
+    });
+  });
+
+  /* --------------------------------------------------- buy now action
+     The product detail "Buy Now" button adds to cart and proceeds to checkout. */
+  document.querySelectorAll('[data-buy-now]').forEach(function (btn) {
+    btn.addEventListener('click', function (event) {
+      event.preventDefault();
+      var id = btn.getAttribute('data-id');
+      var name = btn.getAttribute('data-name');
+      var price = parseFloat(btn.getAttribute('data-price') || '0');
+      var image = btn.getAttribute('data-image') || '';
+      var qty = parseInt(btn.getAttribute('data-qty') || '1', 10);
+
+      var cart = [];
+      try { cart = JSON.parse(localStorage.getItem('st_cart') || '[]'); }
+      catch (e) {}
+      var idx = cart.findIndex(function (item) { return item.id === id; });
+      if (idx === -1) {
+        cart.push({ id: id, name: name, price: price, image: image, qty: qty });
+      } else {
+        cart[idx].qty += qty;
+      }
+      try { localStorage.setItem('st_cart', JSON.stringify(cart)); }
+      catch (e) {}
+      showToast(document.documentElement.lang === 'en' ? 'Added to cart' :
+                document.documentElement.lang === 'de' ? 'In den Warenkorb gelegt' :
+                'U shtua në shportë', 'success');
+      window.location.href = '/shporta';
+    });
   });
 })();

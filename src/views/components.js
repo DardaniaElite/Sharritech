@@ -63,19 +63,36 @@ function productCard(product, locale, headingLevel = 3) {
   const oldPrice = formatPrice(product.oldPrice, product.currency);
   const hasDiscount = oldPrice && product.price && product.oldPrice > product.price;
   const discount = hasDiscount ? Math.round((1 - product.price / product.oldPrice) * 100) : 0;
+  const isNew = product.isNew === true;
+  const hasFastDelivery = product.fastDelivery === true || product.delivery24h === true;
 
   return html`
     <article class="product-card">
       <a href="${productUrl(product, locale)}" class="media" aria-label="${name}">
         <div class="badges">
-          ${hasDiscount ? html`<span class="badge badge-sale">-${discount}%</span>` : ''}
-          ${product.featured ? html`<span class="badge badge-top">${locale === 'de' ? 'Top' : 'Top'}</span>` : ''}
+          ${isNew ? html`<span class="badge badge-new">${t(locale, 'product.badge.new')}</span>` : ''}
+          ${hasFastDelivery ? html`<span class="badge badge-delivery">${raw(icon('truck', { size: 11 }))}${t(locale, 'product.badge.delivery')}</span>` : ''}
+          ${hasDiscount ? html`<span class="badge badge-discount">-${discount}%</span>` : ''}
           ${stockBadge(product, locale)}
         </div>
         ${product.image
           ? html`<img src="${thumbFor(product.image)}"${raw(cutoutClass(product.image))} alt="${name}" loading="lazy" decoding="async" width="400" height="400">`
           : html`<span class="placeholder">${raw(icon('image', { size: 42, stroke: 1.2 }))}</span>`}
       </a>
+      <button type="button" class="wish-toggle"
+              data-wish-toggle
+              data-id="${product.id}"
+              data-name="${name}"
+              data-image="${product.image || ''}"
+              data-url="${productUrl(product, locale)}"
+              data-cutout="${isCutout(product.image || '') ? '1' : '0'}"
+              data-add-label="${t(locale, 'wishlist.add')}"
+              data-remove-label="${t(locale, 'wishlist.remove')}"
+              aria-pressed="false"
+              aria-label="${t(locale, 'wishlist.add')}"
+              title="${t(locale, 'wishlist.add')}">
+        ${raw(icon('heart', { size: 18 }))}
+      </button>
 
       <div class="body">
         <div class="brand-line">

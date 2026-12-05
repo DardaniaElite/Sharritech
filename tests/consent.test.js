@@ -86,7 +86,7 @@ describe('the cookie notice', () => {
     assert.match(res.text, /data-cookie-notice/);
     /* Hidden until the script has read the stored choice, so a visitor who has
        already answered never sees a flash of the banner. */
-    assert.match(res.text, /cookie-notice" data-cookie-notice hidden/);
+    assert.match(res.text, /cookie-popup" data-cookie-notice hidden/);
   });
 
   test('names what is actually stored, not a vague sentence', async () => {
@@ -99,28 +99,29 @@ describe('the cookie notice', () => {
   test('offers a one-click way to say no', async () => {
     const html = String(cookieNotice({}));
     assert.match(html, /data-cookie-accept/);
-    assert.match(html, /data-cookie-essential/);
+    assert.match(html, /data-cookie-reject/);
     /* "Only what is needed" must be a real button, not hidden away. */
-    assert.ok(html.indexOf('data-cookie-essential') > -1);
+    assert.ok(html.indexOf('data-cookie-reject') > -1);
   });
 
   test('is not a modal and does not block the page', async () => {
     const html = String(cookieNotice({}));
-    /* No aria-modal, no dialog role, no full-screen overlay class. */
-    assert.doesNotMatch(html, /aria-modal/);
-    assert.doesNotMatch(html, /role="dialog"/);
-    assert.match(html, /role="region"/);
+    /* The main popup is a region, not a modal. The preferences dialog is a
+       separate optional element that only opens on explicit action. */
+    assert.match(html, /cookie-popup" data-cookie-notice[^>]*role="region"/);
+    /* The preferences modal is separate and only appears on click. */
+    assert.match(html, /data-cookie-prefs[^>]*role="dialog"/);
   });
 
   test('speaks the visitor’s language', async () => {
     const sq = String(cookieNotice({ locale: 'sq' }));
     const en = String(cookieNotice({ locale: 'en' }));
     const de = String(cookieNotice({ locale: 'de' }));
-    assert.match(sq, /Cookies në këtë faqe/);
-    assert.match(en, /Cookies on this site/);
-    assert.match(de, /Cookies auf dieser Seite/);
+    assert.match(sq, /Ne përdorim cookie-t/);
+    assert.match(en, /We use cookies/);
+    assert.match(de, /Wir verwenden Cookies/);
     /* An unknown locale must not produce an empty banner. */
-    assert.match(String(cookieNotice({ locale: 'xx' })), /Cookies/);
+    assert.match(String(cookieNotice({ locale: 'xx' })), /Cookie/);
   });
 
   test('disappears from every page when switched off', async () => {

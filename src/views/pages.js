@@ -74,6 +74,39 @@ function home({ locale, categories, featured, latest, stats }) {
       </div>
     </section>
 
+    ${/*
+      Recommended for you.
+      A product recommendation section with horizontal category tabs. The active
+      tab uses orange text and an orange underline. Clicking a tab updates the
+      displayed products via client-side filtering of the server-rendered grid.
+    */ ''}
+    ${featured.length
+      ? html`
+        <section class="section pt-0" id="rekonomuar">
+          <div class="container">
+            <div class="section-head">
+              <div>
+                <h2>${t(locale, 'home.rec.title')}</h2>
+                <p>${t(locale, 'home.rec.sub')}</p>
+              </div>
+            </div>
+            <div class="rec-tabs" role="tablist" aria-label="${t(locale, 'home.rec.title')}">
+              <button type="button" class="rec-tab active" data-rec-tab="all"
+                      role="tab" aria-selected="true">${t(locale, 'home.rec.tabs.all')}</button>
+              ${(categories || []).slice(0, 8).map((cat) => {
+                const name = locale === 'en' && cat.nameEn ? cat.nameEn : locale === 'de' && cat.nameDe ? cat.nameDe : cat.name;
+                return html`<button type="button" class="rec-tab" data-rec-tab="${cat.slug}"
+                          role="tab" aria-selected="false">${name}</button>`;
+              })}
+            </div>
+            <div data-rec-grid data-products='${JSON.stringify(featured.map((p) => ({ id: p.id, slug: p.slug, name: c.localizedName(p, locale), image: p.image, price: p.price, oldPrice: p.oldPrice, currency: p.currency, brand: p.brand, categoryName: p.categoryName, categoryId: p.categoryId, warranty: p.warranty, stock: p.stock, featured: p.featured })))}>
+              ${c.productGrid(featured, locale)}
+            </div>
+          </div>
+        </section>
+      `
+      : ''}
+
     <section class="section" id="kategorite">
       <div class="container">
         <div class="section-head">
@@ -534,21 +567,57 @@ function productDetail({ locale, settings, product, related, categories }) {
 
           ${product.description ? html`<p class="muted mt-4">${product.description}</p>` : ''}
 
+          ${/* Quantity selector */ ''}
+          ${product.stock !== 'out'
+            ? html`
+              <div class="field" style="margin-bottom: 16px;">
+                <label for="qty-${product.id}">${t(locale, 'product.qty')}</label>
+                <div class="qty-selector">
+                  <button type="button" data-qty-minus aria-label="-">−</button>
+                  <input type="number" id="qty-${product.id}" data-qty-input
+                         value="1" min="1" max="99" aria-label="${t(locale, 'product.qty')}">
+                  <button type="button" data-qty-plus aria-label="+">+</button>
+                </div>
+              </div>`
+            : ''}
+
           <div class="detail-actions">
             ${product.stock === 'out'
               ? html`<button class="btn btn-lg" type="button" disabled>${t(locale, 'cart.outOfStock')}</button>`
               : html`<button class="btn btn-lg" type="button"
-                        data-add-to-cart
+                        data-buy-now
                         data-id="${product.id}"
                         data-name="${product.name}"
                         data-price="${product.price || 0}"
-                        data-image="${(product.images || [])[0] || ''}">
-                    ${raw(icon('cart', { size: 18 }))} ${t(locale, 'cart.add')}
+                        data-image="${(product.images || [])[0] || ''}"
+                        data-qty="1">
+                    ${raw(icon('cart', { size: 18 }))} ${t(locale, 'product.buyNow')}
                   </button>`}
+            ${product.stock !== 'out'
+              ? html`<button class="btn btn-lg btn-ghost" type="button"
+                          data-add-to-cart
+                          data-id="${product.id}"
+                          data-name="${product.name}"
+                          data-price="${product.price || 0}"
+                          data-image="${(product.images || [])[0] || ''}"
+                          data-qty="1">
+                    ${raw(icon('cart', { size: 18 }))} ${t(locale, 'product.addToCart')}
+                  </button>`
+              : ''}
             ${isDialable(settings.phone)
               ? html`<a class="btn btn-lg btn-ghost" href="${telHref(settings.phone)}">${raw(icon('phone', { size: 18 }))} ${t(locale, 'common.callUs')}\u00A0${telDisplay(settings.phone)}</a>`
               : ''}
             ${wa ? html`<a class="btn btn-lg btn-ghost" href="${wa}" target="_blank" rel="noopener noreferrer">${raw(icon('whatsapp', { size: 18 }))} ${t(locale, 'common.whatsapp')}</a>` : ''}
+          </div>
+
+          ${/* Delivery information */ ''}
+          <div class="delivery-info">
+            <div class="delivery-title">${raw(icon('truck', { size: 15 }))} ${t(locale, 'product.delivery.title')}</div>
+            <ul>
+              <li>${raw(icon('check', { size: 14 }))} ${t(locale, 'product.delivery.estimate')}</li>
+              <li>${raw(icon('check', { size: 14 }))} ${t(locale, 'product.delivery.free')}</li>
+              <li>${raw(icon('check', { size: 14 }))} ${t(locale, 'product.delivery.cash')}</li>
+            </ul>
           </div>
 
           ${pickupLocations.length

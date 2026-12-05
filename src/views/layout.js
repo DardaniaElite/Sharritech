@@ -133,8 +133,22 @@ function header({ settings, locale, path, pathname, categories, user, shopper = 
         <nav class="nav" aria-label="${tr('a11y.mainNav')}">
           <a href="${localeHref('/', locale)}"
              ${raw(here === '/' ? 'aria-current="page"' : '')}>${tr('nav.home')}</a>
-          <a href="${localeHref('/produkte', locale)}"
-             ${raw(here.startsWith('/produkte') ? 'aria-current="page"' : '')}>${tr('nav.products')}</a>
+          <div class="nav-mega" data-mega-menu>
+            <a href="${localeHref('/produkte', locale)}"
+               ${raw(here.startsWith('/produkte') || here.startsWith('/kategoria') || here.startsWith('/produkt') ? 'aria-current="page"' : '')}>${tr('nav.products')}</a>
+            <div class="mega-menu" data-mega-content hidden>
+              ${(categories || []).map((cat) => {
+                const name = locale === 'en' && cat.nameEn ? cat.nameEn : locale === 'de' && cat.nameDe ? cat.nameDe : cat.name;
+                return html`
+                  <div class="mega-col">
+                    <a class="mega-cat" href="${localeHref(`/kategoria/${cat.slug}`, locale)}">
+                      <span class="ic">${raw(icon(cat.icon || 'box', { size: 16 }))}</span>
+                      <span>${name}</span>
+                    </a>
+                  </div>`;
+              })}
+            </div>
+          </div>
           ${/* The order history, in the main navigation rather than buried under
                an account icon: "where is my order" is one of the two reasons
                anyone comes back to a shop's website. */ ''}
@@ -222,6 +236,50 @@ function header({ settings, locale, path, pathname, categories, user, shopper = 
           </div>`
         : ''}
     </header>
+
+    ${/*
+      Benefits bar.
+      A horizontal strip of four trust signals directly under the header. Each
+      section has an icon, a bold heading and a short descriptive line,
+      separated by vertical dividers on desktop.
+    */ ''}
+    ${categories && categories.length
+      ? html`
+        <div class="benefits-bar">
+          <div class="container">
+            <div class="benefits-inner">
+              <div class="benefit-item">
+                <span class="ic">${raw(icon('truck', { size: 20 }))}</span>
+                <div>
+                  <b>${tr('benefits.delivery.title')}</b>
+                  <span>${tr('benefits.delivery.text')}</span>
+                </div>
+              </div>
+              <div class="benefit-item">
+                <span class="ic">${raw(icon('box', { size: 20 }))}</span>
+                <div>
+                  <b>${tr('benefits.selection.title')}</b>
+                  <span>${tr('benefits.selection.text')}</span>
+                </div>
+              </div>
+              <div class="benefit-item">
+                <span class="ic">${raw(icon('headset', { size: 20 }))}</span>
+                <div>
+                  <b>${tr('benefits.support.title')}</b>
+                  <span>${tr('benefits.support.text')}</span>
+                </div>
+              </div>
+              <div class="benefit-item">
+                <span class="ic">${raw(icon('tag', { size: 20 }))}</span>
+                <div>
+                  <b>${tr('benefits.price.title')}</b>
+                  <span>${tr('benefits.price.text')}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>`
+      : ''}
 
     <div class="drawer" id="drawer" data-open="false" hidden>
       <div class="drawer-backdrop" data-close-drawer></div>
@@ -373,7 +431,7 @@ function layout(ctx) {
        apple-touch-icon is what iOS puts on a home screen. -->
   <link rel="alternate icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
-  <meta name="theme-color" content="#0b1120">
+  <meta name="theme-color" content="#191919">
   <meta property="og:type" content="${ogType}">
   <meta property="og:site_name" content="${settings.brandName || 'SharriTech'}">
   <meta property="og:title" content="${title || settings.brandName || 'SharriTech'}">
@@ -395,6 +453,19 @@ function layout(ctx) {
   <main id="main">${raw(body)}</main>
   ${footer({ settings, locale, categories })}
   ${settings.cookieNotice !== false ? cookieNotice({ locale }) : ''}
+  ${/* Full-screen image lightbox for product galleries. Hidden by default,
+       opened by site.js when a thumbnail or the main image is clicked. */ ''}
+  <div class="lightbox" data-open="false" role="dialog" aria-modal="true"
+       aria-label="${t(locale, 'product.lightbox.open')}" hidden>
+    <span class="lightbox-counter" data-lightbox-counter></span>
+    <button type="button" class="lightbox-close" data-lightbox-close
+            aria-label="${t(locale, 'a11y.close')}">✕</button>
+    <button type="button" class="lightbox-nav prev" data-lightbox-prev
+            aria-label="${t(locale, 'gallery.prev')}">${raw(icon('arrowLeft', { size: 24 }))}</button>
+    <img class="lightbox-img" src="" alt="" data-lightbox-img>
+    <button type="button" class="lightbox-nav next" data-lightbox-next
+            aria-label="${t(locale, 'gallery.next')}">${raw(icon('arrowRight', { size: 24 }))}</button>
+  </div>
   <script src="/js/site.js" defer></script>
 </body>
 </html>`;
