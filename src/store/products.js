@@ -204,10 +204,31 @@ function listProducts(query = {}) {
     includeHidden = false,
     featured = null,
     inStock = false,
+    priceMin = null,
+    priceMax = null,
+    brand = '',
   } = query;
 
   const cat = category ? categoryByIdOrSlug(category) : null;
   if (category && !cat) return { items: [], total: 0, page: 1, pages: 0, perPage };
+
+  // Parse price filter bounds
+  let minPrice = null;
+  let maxPrice = null;
+  if (priceMin !== null && priceMin !== undefined && priceMin !== '') {
+    minPrice = Number(priceMin);
+    if (!Number.isFinite(minPrice) || minPrice < 0) minPrice = null;
+  }
+  if (priceMax !== null && priceMax !== undefined && priceMax !== '') {
+    maxPrice = Number(priceMax);
+    if (!Number.isFinite(maxPrice) || maxPrice < 0) maxPrice = null;
+  }
+  // If both bounds are given and min > max, swap them
+  if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) {
+    [minPrice, maxPrice] = [maxPrice, minPrice];
+  }
+
+  const brandFilter = brand ? String(brand).toLowerCase().split(',').map((b) => b.trim()).filter(Boolean) : [];
 
   const needle = String(q || '').trim().toLowerCase();
   let items = store.products.filter((p) => {
@@ -221,6 +242,14 @@ function listProducts(query = {}) {
     // A buyer filtering for stock wants what can be collected today; "low" still
     // counts as available, only "out" is excluded.
     if (inStock && p.stock === 'out') return false;
+    // Price range filter
+    if (minPrice !== null && (p.price === null || p.price === undefined || p.price < minPrice)) return false;
+    if (maxPrice !== null && (p.price === null || p.price === undefined || p.price > maxPrice)) return false;
+    // Brand filter (comma-separated list, product matches if its brand is in the list)
+    if (brandFilter.length) {
+      const productBrand = String(p.brand || '').toLowerCase();
+      if (!brandFilter.some((b) => productBrand === b || productBrand.includes(b))) return false;
+    }
     if (!needle) return true;
     return [p.name, p.nameEn, p.nameDe, p.brand, p.barcode]
       .filter(Boolean)

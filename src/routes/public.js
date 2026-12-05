@@ -260,20 +260,73 @@ function catalogHandler(req, res) {
      unset: anything other than an explicit true keeps the full catalogue. */
   const inStock = req.query.stock === 'in';
 
+  // Price filter bounds
+  const priceMinRaw = req.query.priceMin;
+  const priceMaxRaw = req.query.priceMax;
+  let priceMin = null;
+  let priceMax = null;
+  if (priceMinRaw !== undefined && priceMinRaw !== '') {
+    priceMin = Number(priceMinRaw);
+    if (!Number.isFinite(priceMin) || priceMin < 0) priceMin = null;
+  }
+  if (priceMaxRaw !== undefined && priceMaxRaw !== '') {
+    priceMax = Number(priceMaxRaw);
+    if (!Number.isFinite(priceMax) || priceMax < 0) priceMax = null;
+  }
+  if (priceMin !== null && priceMax !== null && priceMin > priceMax) {
+    [priceMin, priceMax] = [priceMax, priceMin];
+  }
+
+  // Brand filter (comma-separated list)
+  const brandFilterRaw = String(req.query.brand || '').trim();
+  const activeBrands = brandFilterRaw ? brandFilterRaw.split(',').map((b) => b.trim()).filter(Boolean) : [];
+
   const list = store.listProducts({
     q,
     category: category ? category.slug : '',
     sort,
     inStock,
+    priceMin,
+    priceMax,
+    brand: brandFilterRaw || '',
     page: req.query.page,
     perPage,
   });
+
+  // Compute the price range from the full category (before price filter),
+  // so the filter shows the actual available range.
+  const fullList = store.listProducts({
+    q,
+    category: category ? category.slug : '',
+    sort,
+    inStock,
+    brand: brandFilterRaw || '',
+    perPage: 500,
+  });
+  const allPrices = fullList.items.map((p) => p.price).filter((p) => Number.isFinite(p));
+  const priceRange = {
+    min: allPrices.length ? Math.min(...allPrices) : 0,
+    max: allPrices.length ? Math.max(...allPrices) : 0,
+  };
+
+  // Compute brand list with counts from the full category (before brand filter)
+  const brandCounts = {};
+  fullList.items.forEach((p) => {
+    const b = p.brand || '';
+    if (b) brandCounts[b] = (brandCounts[b] || 0) + 1;
+  });
+  const brands = Object.entries(brandCounts)
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count);
 
   const params = {
     q: q || undefined,
     category: category ? category.slug : undefined,
     sort,
     stock: inStock ? 'in' : undefined,
+    brand: brandFilterRaw || undefined,
+    priceMin: priceMin !== null ? priceMin : undefined,
+    priceMax: priceMax !== null ? priceMax : undefined,
     lang: ctx.locale !== 'sq' ? ctx.locale : undefined,
   };
   return sendPage(req, res, {
@@ -290,6 +343,11 @@ function catalogHandler(req, res) {
         inStock,
         basePath: '/produkte',
         params,
+        priceRange,
+        brands,
+        activeBrands,
+        priceMin,
+        priceMax,
       })
       .toString(),
   });

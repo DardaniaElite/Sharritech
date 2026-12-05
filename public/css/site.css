@@ -946,6 +946,149 @@ p { text-wrap: pretty; }
 .page-head h1 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); }
 .page-head .sub { color: var(--text-muted); margin-top: 8px; max-width: 68ch; }
 
+/* Catalog layout: filter sidebar + main content */
+.catalog-layout {
+  display: grid;
+  gap: 24px;
+  align-items: start;
+}
+.catalog-main { min-width: 0; }
+
+/* Filter sidebar */
+.filter-sidebar {
+  position: sticky;
+  top: 90px;
+  display: grid;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  overflow: hidden;
+}
+.filter-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.filter-title { font-size: 1rem; font-weight: 700; color: var(--ink-900); margin: 0; }
+.filter-clear {
+  font-size: 0.82rem; font-weight: 600; color: var(--brand-600);
+  text-decoration: none;
+}
+.filter-clear:hover { text-decoration: underline; }
+
+.filter-section { border-bottom: 1px solid var(--border); }
+.filter-section:last-of-type { border-bottom: none; }
+
+.filter-section-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 16px;
+  font-size: 0.88rem; font-weight: 650; color: var(--ink-700);
+  cursor: pointer;
+  user-select: none;
+}
+.filter-section-head svg { color: var(--ink-400); transition: transform var(--dur) var(--ease); }
+.filter-details[open] > .filter-section-head svg { transform: rotate(180deg); }
+.filter-section-title { flex: 1; }
+
+.filter-details > .filter-section-head { list-style: none; }
+.filter-details > .filter-section-head::-webkit-details-marker { display: none; }
+
+.filter-section-body {
+  padding: 0 16px 14px;
+  display: grid; gap: 8px;
+}
+
+/* Availability check */
+.filter-check {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; border-radius: var(--r-sm);
+  font-size: 0.87rem; color: var(--ink-700);
+  text-decoration: none;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.filter-check svg { color: var(--ink-400); flex-shrink: 0; }
+.filter-check:hover { background: var(--bg-muted); color: var(--ink-900); }
+.filter-check.active { color: var(--brand-700); font-weight: 650; }
+.filter-check.active svg { color: var(--brand-500); }
+
+/* Brand list */
+.filter-brand-list { display: grid; gap: 2px; }
+.filter-brand-name { flex: 1; }
+.filter-count {
+  font-size: 0.75rem; color: var(--ink-400);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Price form */
+.filter-price-form { display: grid; gap: 10px; }
+.filter-field { display: grid; gap: 4px; }
+.filter-field span { font-size: 0.78rem; color: var(--ink-500); }
+.filter-field input {
+  width: 100%; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: var(--r-sm);
+  font-size: 0.87rem; color: var(--ink-900);
+  background: var(--surface);
+}
+.filter-field input:focus {
+  outline: none; border-color: var(--brand-400);
+  box-shadow: 0 0 0 3px rgba(230, 90, 36, 0.15);
+}
+.filter-price-range { margin: 0 0 4px; }
+.filter-apply { justify-self: start; margin-top: 4px; }
+
+/* Active filter chips */
+.filter-active {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  background: var(--surface-2);
+}
+.filter-active-label { color: var(--ink-500); margin-right: 4px; }
+.filter-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 10px; border-radius: var(--r-full);
+  background: var(--brand-50); color: var(--brand-700);
+  font-size: 0.78rem; font-weight: 600;
+  text-decoration: none;
+  transition: background var(--dur) var(--ease);
+}
+.filter-chip:hover { background: var(--brand-100); }
+
+/* Mobile filter button */
+.filter-toggle-btn {
+  display: none;
+  align-items: center; gap: 6px;
+  padding: 8px 14px; border-radius: var(--r-sm);
+  border: 1px solid var(--border); background: var(--surface);
+  font-size: 0.87rem; font-weight: 600; color: var(--ink-700);
+  cursor: pointer;
+}
+
+/* Mobile: filter becomes a slide-in drawer */
+@media (max-width: 720px) {
+  .filter-toggle-btn { display: inline-flex; }
+  .catalog-layout { grid-template-columns: 1fr; }
+  .filter-sidebar {
+    position: fixed; top: 0; left: 0; bottom: 0;
+    width: min(340px, 88vw); z-index: 300;
+    border-radius: 0; border: none;
+    overflow-y: auto;
+    transform: translateX(-100%);
+    transition: transform 260ms var(--ease);
+    box-shadow: var(--shadow-lg);
+  }
+  .filter-sidebar[data-open='true'] { transform: translateX(0); }
+  .filter-sidebar-backdrop {
+    position: fixed; inset: 0; z-index: 299;
+    background: rgba(11, 17, 32, 0.5);
+    opacity: 0; visibility: hidden;
+    transition: opacity var(--dur) var(--ease), visibility var(--dur);
+  }
+  .filter-sidebar-backdrop[data-open='true'] { opacity: 1; visibility: visible; }
+}
+
 .toolbar {
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
   padding: 16px 0 24px;
@@ -1307,6 +1450,76 @@ p { text-wrap: pretty; }
   background: var(--brand-500); border-color: var(--brand-500); color: #fff;
 }
 .gallery-main[data-zoom='on'] .zoom-hint { display: none; }
+
+/* ---------- Hover magnifier (desktop only) ----------
+   A translucent lens follows the cursor over the main image, and a
+   magnified preview panel appears beside the image. This is separate from
+   the click-to-zoom mode above. */
+.zoom-lens {
+  position: absolute;
+  border-radius: 50%;
+  border: 2px solid rgba(230, 90, 36, 0.4);
+  background: rgba(230, 90, 36, 0.12);
+  pointer-events: none;
+  z-index: 5;
+  display: none;
+  /* The lens size is set by JS */
+}
+.gallery-main[data-hover-zoom='on'] .zoom-lens { display: block; }
+
+.zoom-preview {
+  position: absolute;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: #fff;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 10;
+  display: none;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+}
+.gallery-main[data-hover-zoom='on'] .zoom-preview { display: block; }
+
+.zoom-preview img {
+  position: absolute;
+  max-width: none;
+  transform-origin: 0 0;
+}
+
+/* Disable hover magnifier in fullscreen or on touch */
+.lightbox[data-mode='fullscreen'] .zoom-lens,
+.lightbox[data-mode='fullscreen'] .zoom-preview { display: none !important; }
+
+/* ---------- Fullscreen image view ---------- */
+.lightbox[data-mode='fullscreen'] {
+  background: rgba(0, 0, 0, 0.95);
+  z-index: 400;
+}
+.lightbox[data-mode='fullscreen'] .lightbox-img {
+  max-width: 92vw;
+  max-height: 92vh;
+  object-fit: contain;
+  cursor: zoom-out;
+}
+.lightbox[data-mode='fullscreen'] .lightbox-counter {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+.lightbox[data-mode='fullscreen'] .lightbox-close {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.25);
+}
+.lightbox[data-mode='fullscreen'] .lightbox-close:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+.lightbox[data-mode='fullscreen'] .lightbox-nav {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+.lightbox[data-mode='fullscreen'] .lightbox-nav:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
 
 /* Photo navigation. The buttons sit over the photo, so they get a solid
    backdrop: a bare icon on a white product shot disappears. */

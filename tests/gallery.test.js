@@ -371,14 +371,21 @@ describe('photo quality and zoom', () => {
     assert.match(zoom, /Escape/, 'no way out without a pointer');
   });
 
-  test('the old circular magnifier is gone', () => {
-    /* The disc showed a ninth of the photo at a time: a peephole, not a zoom.
-       The replacement fills the frame, and this test stops the disc coming
-       back by refactor. */
+  test('the old click-circular magnifier is replaced by hover magnifier', () => {
+    /* The old disc showed a ninth of the photo at a time: a peephole, not a
+       zoom. It was replaced by a hover magnifier that shows a lens following
+       the cursor plus a separate preview panel. The old zoom-lens-pane
+       approach is gone, replaced by the new .zoom-lens + .zoom-preview
+       system. */
     const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'site.css'), 'utf8');
     const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site.js'), 'utf8');
-    assert.doesNotMatch(css, /\.zoom-lens\b/, 'the circular lens is back in the stylesheet');
-    assert.doesNotMatch(js, /zoom-lens-pane/, 'the circular lens is back in the script');
+    // The old zoom-lens-pane approach is gone
+    assert.doesNotMatch(js, /zoom-lens-pane/, 'the old circular lens-pane is back in the script');
+    // The new hover magnifier uses .zoom-lens and .zoom-preview
+    assert.match(css, /\.zoom-lens\b/, 'hover magnifier lens styles missing');
+    assert.match(css, /\.zoom-preview\b/, 'hover magnifier preview styles missing');
+    assert.match(js, /hover magnifier/i, 'hover magnifier implementation missing');
+    assert.match(js, /data-hover-zoom/, 'hover magnifier activation missing');
   });
 
   test('the card tilt stands down while the zoom is in use', () => {

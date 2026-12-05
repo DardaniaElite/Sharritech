@@ -312,6 +312,166 @@ function toolbar({ locale, total, sort, sortOptions, chips = [], basePath, param
   `;
 }
 
+/**
+ * Advanced product filter sidebar.
+ *
+ * Renders price range inputs, brand checkboxes, and availability toggle.
+ * All filters are plain form controls / links that work without JavaScript.
+ * The form submits with GET so the URL is shareable.
+ *
+ * `brands` is an array of { name, count } objects built from the products
+ * in the current result set. `priceRange` is { min, max } from the same set.
+ * `activeBrands` is an array of currently-selected brand names.
+ */
+function filterSidebar({ locale, basePath, params = {}, brands = [], priceRange = { min: null, max: null }, activeBrands = [], inStock = false, priceMin = null, priceMax = null }) {
+  const suffix = langSuffix(locale);
+
+  // Build the base URL helpers — strip filter-specific keys, keep others
+  const baseParams = { ...params };
+
+  const buildHref = (overrides) => {
+    const merged = { ...baseParams };
+    Object.entries(overrides).forEach(([key, value]) => {
+      if (value === undefined || value === null || value === '') delete merged[key];
+      else merged[key] = value;
+    });
+    // Always clear page when changing filters
+    delete merged.page;
+    return basePath + qs(merged);
+  };
+
+  // Toggle a brand in the URL
+  const toggleBrand = (brandName) => {
+    const current = new Set(activeBrands);
+    if (current.has(brandName)) current.delete(brandName);
+    else current.add(brandName);
+    if (current.size === 0) {
+      delete baseParams.brand;
+    } else {
+      baseParams.brand = Array.from(current).join(',');
+    }
+    return buildHref(baseParams);
+  };
+
+  return html`
+    <aside class="filter-sidebar" aria-label="${t(locale, 'a11y.filters')}">
+      <div class="filter-head">
+        <h2 class="filter-title">${t(locale, 'filters.title')}</h2>
+        <a class="filter-clear" href="${buildHref({ brand: undefined, priceMin: undefined, priceMax: undefined, stock: undefined })}">
+          ${t(locale, 'filters.clearAll')}
+        </a>
+      </div>
+
+      ${/* Availability toggle */ ''}
+      <div class="filter-section">
+        <div class="filter-section-head">
+          <span class="filter-section-title">${t(locale, 'filters.availabilityTitle')}</span>
+        </div>
+        <div class="filter-section-body">
+          <a class="filter-check ${inStock ? 'active' : ''}" href="${buildHref({ stock: inStock ? undefined : 'in' })}"
+             ${raw(inStock ? 'aria-pressed="true"' : 'aria-pressed="false"')}>
+            ${raw(icon('check', { size: 14 }))}
+            <span>${t(locale, 'filters.inStock')}</span>
+          </a>
+        </div>
+      </div>
+
+      ${/* Price filter */ ''}
+      <div class="filter-section">
+        <details class="filter-details" ${raw(priceMin !== null || priceMax !== null ? 'open' : '')}>
+          <summary class="filter-section-head">
+            <span class="filter-section-title">${t(locale, 'filters.priceTitle')}</span>
+            ${raw(icon('chevronDown', { size: 14 }))}
+          </summary>
+          <div class="filter-section-body">
+            ${priceRange.min !== null && priceRange.max !== null
+              ? html`<p class="filter-price-range small muted">${t(locale, 'filters.priceRange', { min: priceRange.min, max: priceRange.max })}</p>`
+              : ''}
+            <form method="get" action="${basePath}" class="filter-price-form">
+              ${Object.entries(baseParams).map(([key, value]) =>
+                ['brand', 'priceMin', 'priceMax', 'stock', 'sort', 'page'].includes(key)
+                  ? ''
+                  : html`<input type="hidden" name="${key}" value="${value}">`
+              )}
+              <label class="filter-field">
+                <span class="small">${t(locale, 'filters.priceMin')}</span>
+                <input type="number" name="priceMin" min="0" step="0.01"
+                       value="${priceMin !== null ? priceMin : ''}"
+                       placeholder="${priceRange.min !== null ? priceRange.min : 0}">
+              </label>
+              <label class="filter-field">
+                <span class="small">${t(locale, 'filters.priceMax')}</span>
+                <input type="number" name="priceMax" min="0" step="0.01"
+                       value="${priceMax !== null ? priceMax : ''}"
+                       placeholder="${priceRange.max !== null ? priceRange.max : ''}">
+              </label>
+              <button type="submit" class="btn btn-sm btn-outline filter-apply">
+                ${t(locale, 'filters.priceApply')}
+              </button>
+            </form>
+          </div>
+        </details>
+      </div>
+
+      ${/* Brand filter */ ''}
+      ${brands.length > 0 ? html`
+        <div class="filter-section">
+          <details class="filter-details" open>
+            <summary class="filter-section-head">
+              <span class="filter-section-title">${t(locale, 'filters.brandTitle')}</span>
+              ${raw(icon('chevronDown', { size: 14 }))}
+            </summary>
+            <div class="filter-section-body">
+              <div class="filter-brand-list">
+                ${brands.map((b) => {
+                  const active = activeBrands.includes(b.name);
+                  return html`
+                    <a class="filter-check ${active ? 'active' : ''}" href="${toggleBrand(b.name)}">
+                      ${raw(icon('check', { size: 14 }))}
+                      <span class="filter-brand-name">${b.name}</span>
+                      ${b.count !== undefined ? html`<span class="filter-count">${b.count}</span>` : ''}
+                    </a>`;
+                })}
+              </div>
+            </div>
+          </details>
+        </div>
+      ` : ''}
+
+      ${/* Active filter chips */ ''}
+      ${(activeBrands.length > 0 || priceMin !== null || priceMax !== null || inStock) ? html`
+        <div class="filter-active">
+          <span class="filter-active-label small">${t(locale, 'filters.activeFilters')}</span>
+          ${activeBrands.map((b) => html`
+            <a class="filter-chip" href="${toggleBrand(b)}">
+              ${b}
+              ${raw(icon('close', { size: 12 }))}
+            </a>
+          `)}
+          ${priceMin !== null ? html`
+            <a class="filter-chip" href="${buildHref({ priceMin: undefined })}">
+              ${t(locale, 'filters.priceMin')}: ${priceMin} €
+              ${raw(icon('close', { size: 12 }))}
+            </a>
+          ` : ''}
+          ${priceMax !== null ? html`
+            <a class="filter-chip" href="${buildHref({ priceMax: undefined })}">
+              ${t(locale, 'filters.priceMax')}: ${priceMax} €
+              ${raw(icon('close', { size: 12 }))}
+            </a>
+          ` : ''}
+          ${inStock ? html`
+            <a class="filter-chip" href="${buildHref({ stock: undefined })}">
+              ${t(locale, 'filters.inStock')}
+              ${raw(icon('close', { size: 12 }))}
+            </a>
+          ` : ''}
+        </div>
+      ` : ''}
+    </aside>
+  `;
+}
+
 function pageHead({ title, subtitle, crumbs, locale = 'sq' }) {
   return html`
     <section class="page-head">
@@ -336,6 +496,7 @@ module.exports = {
   catalogSearch,
   pagination,
   toolbar,
+  filterSidebar,
   pageHead,
   langSuffix,
   isCutout,

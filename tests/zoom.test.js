@@ -108,11 +108,14 @@ describe('zoom: the maths holds for every photo shape', () => {
 });
 
 describe('zoom: the shipped implementation', () => {
-  test('the circle is gone', () => {
-    assert.doesNotMatch(SITE_JS, /zoom-lens-pane/, 'the old circular lens is still in the script');
+  test('the old click-circular magnifier is replaced', () => {
+    assert.doesNotMatch(SITE_JS, /zoom-lens-pane/, 'the old circular lens-pane is still in the script');
     const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'site.css'), 'utf8');
-    assert.doesNotMatch(css, /\.zoom-lens\b/, 'the old circular lens still has styles');
-    assert.doesNotMatch(css, /border-radius: 50%[\s\S]{0,80}zoom/, 'a lens radius survived');
+    // The new hover magnifier uses .zoom-lens with a preview panel
+    assert.match(css, /\.zoom-lens\b/, 'hover magnifier lens styles missing');
+    assert.match(css, /\.zoom-preview\b/, 'hover magnifier preview panel missing');
+    // No old-style standalone circular lens radius
+    assert.doesNotMatch(css, /border-radius: 50%[\s\S]{0,80}zoom/, 'a standalone lens radius survived');
   });
 
   test('it is a mode with a keyboard exit', () => {

@@ -82,6 +82,54 @@
     });
   }
 
+  /* ------------------------------------------------------ filter drawer
+     On mobile the filter sidebar becomes a slide-in drawer. The toggle
+     button opens it, the backdrop or Escape closes it, and body scroll
+     is locked while open. */
+  var filterToggle = document.querySelector('[data-filter-toggle]');
+  var filterBackdrop = document.querySelector('[data-filter-backdrop]');
+  var filterSidebar = document.querySelector('.filter-sidebar');
+
+  if (filterToggle && filterSidebar) {
+    var isFilterOpen = false;
+
+    function openFilter() {
+      isFilterOpen = true;
+      filterSidebar.setAttribute('data-open', 'true');
+      if (filterBackdrop) {
+        filterBackdrop.hidden = false;
+        filterBackdrop.setAttribute('data-open', 'true');
+      }
+      document.body.style.overflow = 'hidden';
+      filterToggle.setAttribute('aria-expanded', 'true');
+      filterSidebar.scrollTop = 0;
+    }
+
+    function closeFilter() {
+      isFilterOpen = false;
+      filterSidebar.setAttribute('data-open', 'false');
+      if (filterBackdrop) {
+        filterBackdrop.setAttribute('data-open', 'false');
+        filterBackdrop.hidden = true;
+      }
+      document.body.style.overflow = '';
+      filterToggle.setAttribute('aria-expanded', 'false');
+    }
+
+    filterToggle.addEventListener('click', function () {
+      if (isFilterOpen) closeFilter();
+      else openFilter();
+    });
+
+    if (filterBackdrop) {
+      filterBackdrop.addEventListener('click', closeFilter);
+    }
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && isFilterOpen) closeFilter();
+    });
+  }
+
   /* ------------------------------------------------------ mega menu
      Desktop: hover/focus opens via CSS. Touch devices have no hover, so a
      click on the trigger toggles the dropdown and closes it on outside
@@ -752,14 +800,25 @@
       if (event.target.closest && event.target.closest('button, a')) return;
       if (event.target !== zoomImg && event.target !== zoomBox) return;
 
+      // If click-zoom is already active, clicking again exits it
       if (active) {
         if (dragged) { dragged = false; return; }
         event.preventDefault();
         exit();
         return;
       }
-      event.preventDefault();
-      enter(event.clientX, event.clientY);
+
+      // First click on the product image opens the lightbox (normal view).
+      // Subsequent clicks inside the lightbox toggle fullscreen mode.
+      // The lightbox click handler manages that toggle.
+      if (window.openLightbox) {
+        event.preventDefault();
+        var src = zoomImg.src;
+        openLightbox(src, 0, parseInt(zoomBox.closest('[data-gallery]').getAttribute('data-count'), 10) || 1);
+      } else {
+        event.preventDefault();
+        enter(event.clientX, event.clientY);
+      }
     });
 
     closer.addEventListener('click', function (event) {
@@ -800,6 +859,175 @@
       if (!active || !event.ctrlKey) return;
       event.preventDefault();
     }, { passive: false });
+  }
+
+  /* ----------------------------------------------- hover magnifier
+     A classic hover magnifier: a translucent lens follows the cursor over
+     the main image, and a separate magnified preview panel appears beside
+     it. Desktop only — touch devices get no lens.
+
+     This is separate from the click-to-zoom mode above. The magnifier is
+     always-on hover behavior; the click zoom is an explicit mode. */
+  var hoverZoomBox = document.querySelector('[data-gallery-main]');
+  var hoverZoomImg = hoverZoomBox && hoverZoomBox.querySelector('[data-gallery-image]');
+
+  if (hoverZoomBox && hoverZoomImg) {
+    // Only enable on devices with a real pointer (desktop)
+    var hasFinePointer = window.matchMedia('(pointer: fine)').matches;
+    var isTouch = window.matchMedia('(hover: none)').matches;
+
+    if (hasFinePointer && !isTouch) {
+      var MAGNIFICATION = 3;       // 2x–4x range
+      var LENS_SIZE = 120;         // pixels
+      var preview = null;
+      var lens = null;
+      var hoverFrame = 0;
+      var hoverPending = null;
+      var hoverActive = false;
+
+      // Create lens and preview elements
+      lens = document.createElement('div');
+      lens.className = 'zoom-lens';
+      lens.style.width = LENS_SIZE + 'px';
+      lens.style.height = LENS_SIZE + 'px';
+      hoverZoomBox.appendChild(lens);
+
+      preview = document.createElement('div');
+      preview.className = 'zoom-preview';
+      preview.style.width = LENS_SIZE * MAGNIFICATION + 'px';
+      preview.style.height = LENS_SIZE * MAGNIFICATION + 'px';
+      var previewImg = document.createElement('img');
+      previewImg.src = hoverZoomImg.src;
+      previewImg.alt = '';
+      preview.appendChild(previewImg);
+      hoverZoomBox.appendChild(preview);
+
+      function hoverMeasure() {
+        var box = hoverZoomBox.getBoundingClientRect();
+        var nw = hoverZoomImg.naturalWidth;
+        var nh = hoverZoomImg.naturalHeight;
+        if (!box.width || !box.height || !nw || !nh) return null;
+
+        var pad = parseFloat(window.getComputedStyle(hoverZoomBox).paddingLeft) || 0;
+        var availW = box.width - pad * 2;
+        var availH = box.height - pad * 2;
+        var fit = Math.min(availW / nw, availH / nh);
+        var w = nw * fit;
+        var h = nh * fit;
+        return {
+          box: box,
+          pad: pad,
+          picX: pad + (availW - w) / 2,
+          picY: pad + (availH - h) / 2,
+          picW: w,
+          picH: h,
+          scale: fit,
+        };
+      }
+
+      function hoverDraw() {
+        hoverFrame = 0;
+        if (!hoverActive || !hoverPending || !lens || !preview) return;
+
+        var m = hoverMeasure();
+        if (!m) return;
+
+        // Pointer position relative to the picture
+        var px = hoverPending.x - m.box.left - m.picX;
+        var py = hoverPending.y - m.box.top - m.picY;
+
+        // Clamp pointer to picture bounds
+        px = Math.min(Math.max(px, 0), m.picW);
+        py = Math.min(Math.max(py, 0), m.picH);
+
+        // Position lens (centered on cursor, clamped to image area)
+        var lensX = hoverPending.x - m.box.left - LENS_SIZE / 2;
+        var lensY = hoverPending.y - m.box.top - LENS_SIZE / 2;
+        lensX = Math.min(Math.max(lensX, 0), m.box.width - LENS_SIZE);
+        lensY = Math.min(Math.max(lensY, 0), m.box.height - LENS_SIZE);
+        lens.style.left = lensX + 'px';
+        lens.style.top = lensY + 'px';
+
+        // Calculate which region of the source image the lens covers
+        var srcX = px / m.scale;
+        var srcY = py / m.scale;
+        var srcW = LENS_SIZE / m.scale;
+        var srcH = LENS_SIZE / m.scale;
+
+        // Scale the preview image so the lens region fills the preview
+        var previewScale = (preview.offsetWidth / srcW);
+        previewImg.style.width = (nw * (previewScale / m.scale)) + 'px';
+        previewImg.style.height = (nh * (previewScale / m.scale)) + 'px';
+
+        // Position the preview image so the lens region is centered
+        var offsetX = -(srcX * previewScale) + (LENS_SIZE * MAGNIFICATION / 2 - srcW * previewScale / 2);
+        var offsetY = -(srcY * previewScale) + (LENS_SIZE * MAGNIFICATION / 2 - srcH * previewScale / 2);
+        previewImg.style.transform = 'translate(' + offsetX + 'px, ' + offsetY + 'px)';
+
+        // Position preview panel: prefer right, fallback to left
+        var previewW = preview.offsetWidth;
+        var spaceRight = window.innerWidth - (m.box.left + m.box.width);
+        var spaceLeft = m.box.left;
+        if (spaceRight > previewW + 10) {
+          preview.style.left = (m.box.width + 12) + 'px';
+          preview.style.right = 'auto';
+        } else if (spaceLeft > previewW + 10) {
+          preview.style.left = 'auto';
+          preview.style.right = (m.box.width + 12) + 'px';
+        } else {
+          // No room beside — place below
+          preview.style.left = '50%';
+          preview.style.right = 'auto';
+          preview.style.transform = 'translateX(-50%)';
+          preview.style.top = (m.box.height + 12) + 'px';
+          preview.style.bottom = 'auto';
+        }
+      }
+
+      function hoverSchedule() {
+        if (hoverFrame || !hoverActive || !hoverPending) return;
+        hoverFrame = window.requestAnimationFrame(hoverDraw);
+      }
+
+      function hoverEnter(x, y) {
+        if (hoverZoomBox.getAttribute('data-zoom') === 'on') return; // Don't conflict with click zoom
+        hoverActive = true;
+        hoverPending = { x: x, y: y };
+        hoverZoomBox.setAttribute('data-hover-zoom', 'on');
+        hoverDraw();
+      }
+
+      function hoverMove(x, y) {
+        if (!hoverActive) return;
+        hoverPending = { x: x, y: y };
+        hoverSchedule();
+      }
+
+      function hoverLeave() {
+        hoverActive = false;
+        hoverPending = null;
+        if (hoverFrame) {
+          window.cancelAnimationFrame(hoverFrame);
+          hoverFrame = 0;
+        }
+        hoverZoomBox.removeAttribute('data-hover-zoom');
+      }
+
+      hoverZoomBox.addEventListener('mouseenter', function (event) {
+        hoverEnter(event.clientX, event.clientY);
+      }, { passive: true });
+
+      hoverZoomBox.addEventListener('mousemove', function (event) {
+        hoverMove(event.clientX, event.clientY);
+      }, { passive: true });
+
+      hoverZoomBox.addEventListener('mouseleave', hoverLeave, { passive: true });
+
+      // Re-measure on resize
+      window.addEventListener('resize', function () {
+        if (hoverActive) hoverSchedule();
+      }, { passive: true });
+    }
   }
 
   /* --------------------------------------------------------- product spin
@@ -2247,10 +2475,19 @@
   });
 
   /* ------------------------------------------------------ lightbox
-     Full-screen image viewer for the product gallery. */
+     Two-mode image viewer for the product gallery.
+
+     First click on the product image opens normal view (image in a
+     framed lightbox with navigation). Second click on the image switches
+     to fullscreen. Third click returns to normal view. The sequence
+     alternates: normal → fullscreen → normal → fullscreen …
+
+     Escape exits fullscreen back to normal view. A second Escape (or
+     close button) exits the lightbox entirely. */
   var lightbox = document.querySelector('.lightbox');
   var lightboxImages = [];
   var lightboxCurrent = 0;
+  var lightboxMode = 'normal'; // 'normal' or 'fullscreen'
 
   function collectGalleryImages() {
     var gallery = document.querySelector('[data-gallery]');
@@ -2265,18 +2502,38 @@
     lightboxImages = collectGalleryImages();
     if (!lightboxImages.length) lightboxImages = [src];
     lightboxCurrent = index || 0;
+    lightboxMode = 'normal';
     var img = lightbox.querySelector('.lightbox-img');
     var counter = lightbox.querySelector('.lightbox-counter');
     if (img) img.src = src;
     if (counter) counter.textContent = (lightboxCurrent + 1) + ' / ' + lightboxImages.length;
     lightbox.setAttribute('data-open', 'true');
+    lightbox.setAttribute('data-mode', 'normal');
     document.body.style.overflow = 'hidden';
   }
+
   function closeLightbox() {
     if (!lightbox) return;
     lightbox.setAttribute('data-open', 'false');
+    lightbox.setAttribute('data-mode', 'normal');
     document.body.style.overflow = '';
   }
+
+  function setFullscreen(on) {
+    if (!lightbox) return;
+    lightboxMode = on ? 'fullscreen' : 'normal';
+    lightbox.setAttribute('data-mode', lightboxMode);
+  }
+
+  function toggleFullscreen() {
+    if (!lightbox || lightbox.getAttribute('data-open') !== 'true') return;
+    if (lightboxMode === 'fullscreen') {
+      setFullscreen(false); // back to normal
+    } else {
+      setFullscreen(true); // go fullscreen
+    }
+  }
+
   function lightboxNav(dir) {
     if (!lightbox || lightbox.getAttribute('data-open') !== 'true') return;
     lightboxCurrent = (lightboxCurrent + dir + lightboxImages.length) % lightboxImages.length;
@@ -2285,23 +2542,54 @@
     if (img) img.src = lightboxImages[lightboxCurrent];
     if (counter) counter.textContent = (lightboxCurrent + 1) + ' / ' + lightboxImages.length;
   }
+
   window.openLightbox = openLightbox;
   window.closeLightbox = closeLightbox;
+  window.toggleLightboxFullscreen = toggleFullscreen;
+
   if (lightbox) {
+    // Click on the image toggles fullscreen; click on backdrop closes
     lightbox.addEventListener('click', function (event) {
-      if (event.target === lightbox) closeLightbox();
+      var img = lightbox.querySelector('.lightbox-img');
+      if (event.target === img) {
+        toggleFullscreen();
+      } else if (event.target === lightbox) {
+        closeLightbox();
+      }
     });
+
     var closeBtn = lightbox.querySelector('[data-lightbox-close]');
-    if (closeBtn) closeBtn.addEventListener('click', closeLightbox);
+    if (closeBtn) closeBtn.addEventListener('click', function (event) {
+      event.stopPropagation();
+      closeLightbox();
+    });
+
     var prevBtn = lightbox.querySelector('[data-lightbox-prev]');
-    if (prevBtn) prevBtn.addEventListener('click', function () { lightboxNav(-1); });
+    if (prevBtn) prevBtn.addEventListener('click', function (event) {
+      event.stopPropagation();
+      lightboxNav(-1);
+    });
+
     var nextBtn = lightbox.querySelector('[data-lightbox-next]');
-    if (nextBtn) nextBtn.addEventListener('click', function () { lightboxNav(1); });
+    if (nextBtn) nextBtn.addEventListener('click', function (event) {
+      event.stopPropagation();
+      lightboxNav(1);
+    });
+
     document.addEventListener('keydown', function (event) {
       if (lightbox && lightbox.getAttribute('data-open') === 'true') {
-        if (event.key === 'Escape') closeLightbox();
-        else if (event.key === 'ArrowLeft') lightboxNav(-1);
-        else if (event.key === 'ArrowRight') lightboxNav(1);
+        if (event.key === 'Escape') {
+          // First Escape: exit fullscreen → normal. Second: close.
+          if (lightboxMode === 'fullscreen') {
+            setFullscreen(false);
+          } else {
+            closeLightbox();
+          }
+        } else if (event.key === 'ArrowLeft') {
+          lightboxNav(-1);
+        } else if (event.key === 'ArrowRight') {
+          lightboxNav(1);
+        }
       }
     });
   }

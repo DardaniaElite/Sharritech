@@ -166,7 +166,7 @@ function home({ locale, categories, featured, latest, stats }) {
 
 /* ---------------------------------------------------------------- catalog */
 
-function catalog({ locale, categories, list, activeCategory, q, sort, inStock = false, basePath, params }) {
+function catalog({ locale, categories, list, activeCategory, q, sort, inStock = false, basePath, params, priceRange = { min: null, max: null }, brands = [], activeBrands = [], priceMin = null, priceMax = null }) {
   const suffix = c.langSuffix(locale);
   const chips = [
     {
@@ -208,17 +208,35 @@ function catalog({ locale, categories, list, activeCategory, q, sort, inStock = 
       <div class="container">
         <h2 class="sr-only">${t(locale, 'home.hero.cta')}</h2>
         ${c.catalogSearch({ locale, q, params, basePath })}
-        ${c.toolbar({
-          locale,
-          total: list.total,
-          sort,
-          sortOptions: SORT_LABELS(locale),
-          chips,
-          inStock,
-          basePath,
-          params,
-        })}
-        <div data-catalog>
+        <button type="button" class="filter-toggle-btn" data-filter-toggle
+                aria-label="${t(locale, 'filters.title')}">
+          ${raw(icon('sliders', { size: 16 }))} ${t(locale, 'filters.filterButton')}
+        </button>
+        <div class="filter-sidebar-backdrop" data-filter-backdrop hidden></div>
+        <div class="catalog-layout">
+          ${c.filterSidebar({
+            locale,
+            basePath,
+            params,
+            brands,
+            priceRange,
+            activeBrands,
+            inStock,
+            priceMin,
+            priceMax,
+          })}
+          <div class="catalog-main">
+            ${c.toolbar({
+              locale,
+              total: list.total,
+              sort,
+              sortOptions: SORT_LABELS(locale),
+              chips,
+              inStock,
+              basePath,
+              params,
+            })}
+            <div data-catalog>
           <p class="catalog-count" data-catalog-count-wrap hidden>
             <strong data-catalog-count>${list.items.length}</strong>
             <span class="sr-only">${t(locale, 'common.results')}</span>
@@ -226,13 +244,15 @@ function catalog({ locale, categories, list, activeCategory, q, sort, inStock = 
           ${c.productGrid(list.items, locale)}
           <p class="empty-state" data-catalog-empty hidden>${t(locale, 'common.noResults')}</p>
         </div>
-        ${c.pagination({
-          page: list.page,
-          pages: list.pages,
-          basePath,
-          params,
-          locale,
-        })}
+          ${c.pagination({
+            page: list.page,
+            pages: list.pages,
+            basePath,
+            params,
+            locale,
+          })}
+          </div>
+        </div>
       </div>
     </section>
   `;
