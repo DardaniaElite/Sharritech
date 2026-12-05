@@ -448,7 +448,7 @@ function layout(ctx) {
     : raw('<meta name="twitter:card" content="summary">')}
   ${jsonLd ? raw(`<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>`) : ''}
 </head>
-<body class="${bodyClass}">
+<body class="${bodyClass}" data-site-version="2.0">
   ${header({ settings, locale, path, pathname, categories, user, shopper })}
   <main id="main">${raw(body)}</main>
   ${footer({ settings, locale, categories })}

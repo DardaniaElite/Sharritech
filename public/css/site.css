@@ -118,6 +118,7 @@ html {
   -webkit-text-size-adjust: 100%;
   scroll-behavior: smooth;
   scroll-padding-top: calc(var(--header-h) + 16px);
+  overflow-x: hidden;
 }
 
 body {
@@ -1388,6 +1389,7 @@ p { text-wrap: pretty; }
 .ta-right { text-align: right; }
 
 @media (max-width: 560px) {
+  .quality-pair { min-width: 0; flex-basis: 100%; }
   .cart-line { grid-template-columns: 64px minmax(0, 1fr); }
   .cart-line-media { width: 64px; height: 64px; }
   .cart-line-side { grid-column: 1 / -1; flex-direction: row; justify-items: stretch; }
